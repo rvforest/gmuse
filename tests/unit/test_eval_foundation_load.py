@@ -64,10 +64,11 @@ def test_loader_reports_duplicate_ids(tmp_path: Path) -> None:
         load_assets(tmp_path)
 
 
-def test_loader_reports_malformed_documents(tmp_path: Path) -> None:
+@pytest.mark.parametrize("contents", [b"id = [", b"\xff"])
+def test_loader_reports_malformed_documents(tmp_path: Path, contents: bytes) -> None:
     fixture_dir = tmp_path / "fixtures"
     fixture_dir.mkdir()
-    (fixture_dir / "broken.toml").write_text("id = [", encoding="utf-8")
+    (fixture_dir / "broken.toml").write_bytes(contents)
 
     with pytest.raises(EvalLoadError, match="broken.toml"):
         load_assets(tmp_path)

@@ -118,7 +118,7 @@ def _read_document(path: Path) -> _RawDocument:
     try:
         with path.open("rb") as stream:
             return _RawDocument(path, tomllib.load(stream))
-    except (OSError, tomllib.TOMLDecodeError) as error:
+    except (OSError, ValueError) as error:
         raise EvalLoadError(f"failed to parse {path}: {error}") from error
 
 

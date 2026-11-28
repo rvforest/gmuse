@@ -1,4 +1,6 @@
-"""Resolve judge models through Inspect and support the locked OpenAI SDK."""
+"""Send judge requests through LiteLLM and record them in Inspect."""
+
+import asyncio
 
 from inspect_ai.model import (
     ChatMessage,
@@ -13,17 +15,25 @@ from inspect_ai.model import (
     modelapi,
 )
 from inspect_ai.tool import ToolChoice, ToolInfo
-from openai import AsyncOpenAI
-from openai.types.chat import ChatCompletionMessageParam
+from litellm import ModelResponse, acompletion
+
+from gmuse.credentials import infer_provider_from_model, resolve_provider_credential
+from gmuse.exceptions import CredentialLookupTimeout
 
 
-@modelapi(name="gmuse-openai-judge")
-class OpenAIJudgeAPI(ModelAPI):
-    """Send one OpenAI chat request and let Inspect log it as a model event.
+def _api_key(model: str, timeout: float | None) -> str | None:
+    provider = infer_provider_from_model(model)
+    if provider is None:
+        return None
+    credential = resolve_provider_credential(provider, completion_timeout=timeout)
+    if credential is not None and credential.source == "timeout":
+        raise CredentialLookupTimeout(f"Credential lookup for {provider} timed out.")
+    return credential.raw_value if credential is not None else None
 
-    Inspect's bundled OpenAI adapter requires SDK 3.x. The current gmuse lock
-    uses SDK 2.x for LiteLLM.
-    """
+
+@modelapi(name="gmuse-litellm")
+class LiteLLMJudgeAPI(ModelAPI):
+    """Forward one text generation call and return a native Inspect model output."""
 
     async def generate(
         self,
@@ -33,39 +43,39 @@ class OpenAIJudgeAPI(ModelAPI):
         config: GenerateConfig,
     ) -> ModelOutput:
         """Convert the blinded text prompt and its response for native logging."""
-        messages: list[ChatCompletionMessageParam] = []
+        messages: list[dict[str, str]] = []
         for message in input:
-            if isinstance(message, ChatMessageSystem):
-                messages.append({"role": "system", "content": message.text})
-            elif isinstance(message, ChatMessageUser):
-                messages.append({"role": "user", "content": message.text})
-            else:
+            if not isinstance(message, (ChatMessageSystem, ChatMessageUser)):
                 raise ValueError("The judge accepts system and user messages only")
-        async with AsyncOpenAI(
-            api_key=self.api_key, base_url=self.base_url, max_retries=0
-        ) as client:
-            response = await client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                max_completion_tokens=config.max_tokens,
-                timeout=config.timeout,
-            )
+            messages.append({"role": message.role, "content": message.text})
+        api_key = self.api_key or await asyncio.to_thread(
+            _api_key, self.model_name, config.timeout
+        )
+        response = await acompletion(
+            model=self.model_name,
+            messages=messages,
+            api_key=api_key,
+            max_tokens=config.max_tokens,
+            timeout=config.timeout,
+            num_retries=0,
+        )
+        if not isinstance(response, ModelResponse):
+            raise ValueError("Expected a non-streaming LiteLLM judge response")
         choice = response.choices[0] if response.choices else None
         output = ModelOutput.from_content(
-            model=response.model,
+            model=response.model or self.model_name,
             content=(choice.message.content or "") if choice else "",
         )
-        if response.usage:
+        usage = response.get("usage")
+        if usage is not None:
             output.usage = ModelUsage(
-                input_tokens=response.usage.prompt_tokens,
-                output_tokens=response.usage.completion_tokens,
-                total_tokens=response.usage.total_tokens,
+                input_tokens=usage.prompt_tokens,
+                output_tokens=usage.completion_tokens,
+                total_tokens=usage.total_tokens,
             )
         return output
 
 
 def get_judge_model(configured_model: str) -> Model:
-    """Resolve an Inspect model, adapting OpenAI to the SDK in gmuse's lock."""
-    if configured_model.startswith("openai/"):
-        configured_model = configured_model.replace("openai/", "gmuse-openai-judge/", 1)
-    return get_model(configured_model)
+    """Wrap the evaluator's LiteLLM model in an Inspect model."""
+    return get_model(f"gmuse-litellm/{configured_model}")

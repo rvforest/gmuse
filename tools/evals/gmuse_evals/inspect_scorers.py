@@ -236,8 +236,9 @@ def score_inspect_log(
             )
         if (log.metadata or {}).get("judge_evidence_captured") is not True:
             raise InspectScoringError(
-                "Live judging requires a curated candidate log from "
-                "run --capture-judge-evidence. This log can be scored offline."
+                "Live judging requires a log from a live run of synthetic fixtures "
+                "with hints and repository instructions from the eval assets. "
+                "This log can be scored offline."
             )
         name = JUDGE_SCORER_NAME
     with _reserve_destination(destination):

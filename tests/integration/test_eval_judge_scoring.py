@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from tools.evals.gmuse_evals.cli import app
 from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
 from tools.evals.gmuse_evals.inspect_scorers import JUDGE_SCORER_NAME
-from tools.evals.gmuse_evals.run_plan import Guardrails, RunPlanError, build_run_plan
+from tools.evals.gmuse_evals.run_plan import Guardrails, build_run_plan
 from tools.evals.gmuse_evals.validate import validate_suite
 
 
@@ -26,7 +26,6 @@ def test_judge_saved_curated_comparison(
         models=("openai/candidate-alpha", "openai/candidate-beta"),
         formats=("conventional",),
         guardrails=Guardrails(max_samples=8),
-        capture_judge_evidence=True,
     )
     assert len(plan.entries) == 8
     responses = iter(
@@ -171,35 +170,56 @@ def test_judge_saved_curated_comparison(
 
 
 @pytest.mark.parametrize("override", ["--hint", "--repository-instructions"])
-def test_capture_refuses_runtime_text_overrides(tmp_path: Path, override: str) -> None:
+def test_live_run_omits_evidence_with_runtime_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: str
+) -> None:
     instructions = tmp_path / "instructions.txt"
     instructions.write_text("Example runtime context")
     log_dir = tmp_path / "inspect"
+
+    def run_with_mocked_candidate(plan, **kwargs):
+        return run_inspect_plan(
+            plan, **kwargs, response_generator=lambda: "chore: test candidate"
+        )
+
+    monkeypatch.setattr(
+        "tools.evals.gmuse_evals.cli.run_inspect_plan", run_with_mocked_candidate
+    )
     result = CliRunner().invoke(
         app,
         [
             "run",
             "--mode",
-            "check",
-            "--capture-judge-evidence",
+            "live",
+            "--model",
+            "openai/candidate",
+            "--limit-samples",
+            "5",
+            "--yes",
             "--log-dir",
             str(log_dir),
             override,
             str(instructions),
         ],
     )
-    assert result.exit_code == 2
-    assert "from the eval assets only" in result.output
-    assert not log_dir.exists()
+    assert result.exit_code == 0, result.output
+    assert "Judge evidence unavailable" in result.output
+    (candidate_log,) = log_dir.glob("*.eval")
+    log = read_eval_log(str(candidate_log))
+    assert "judge_evidence_captured" not in log.metadata
+    assert log.samples
+    assert all("judge_evidence" not in sample.metadata for sample in log.samples)
 
 
 def test_capture_requires_synthetic_fixtures() -> None:
     suite = validate_suite("evals", "smoke")
     case = suite.resolved_cases[0]
     real = replace(case, fixture=case.fixture.model_copy(update={"origin": "real"}))
-    with pytest.raises(RunPlanError, match="curated synthetic fixtures"):
-        build_run_plan(
-            replace(suite, resolved_cases=(real,)),
-            mode="check",
-            capture_judge_evidence=True,
-        )
+    plan = build_run_plan(
+        replace(suite, resolved_cases=(real,)),
+        mode="live",
+        models=("openai/candidate",),
+        guardrails=Guardrails(max_samples=5),
+    )
+    assert not plan.capture_judge_evidence
+    assert not build_run_plan(suite, mode="check").capture_judge_evidence

@@ -187,7 +187,7 @@ class RunPlan:
         guardrails: Limits used to validate and cap the plan.
         overrides: Caller-provided generation overrides. Non-None values take
             precedence over case or fixture settings and production defaults.
-        capture_judge_evidence: Save synthetic fixture evidence in the Inspect log.
+        capture_judge_evidence: Whether the live selection can save curated evidence.
 
     Example:
         >>> from .validate import validate_suite
@@ -292,7 +292,6 @@ def build_run_plan(
     formats: tuple[str, ...] = (),
     overrides: dict[str, Any] | None = None,
     guardrails: Guardrails | None = None,
-    capture_judge_evidence: bool = False,
 ) -> RunPlan:
     """Expand a validated suite into ordered case/format/model entries.
 
@@ -313,7 +312,6 @@ def build_run_plan(
         guardrails: Entry cap and supported concurrency setting. Live mode
             requires a positive sample cap; run-wide token, cost, and time
             limits are rejected in both modes.
-        capture_judge_evidence: Opt in to logging evidence from synthetic fixtures.
 
     Returns:
         A plan ordered by validated case, format, then model, with selected
@@ -361,13 +359,11 @@ def build_run_plan(
             "live evals require an explicit --limit-samples guardrail greater than zero"
         )
     resolved_overrides = dict(overrides or {})
-    if capture_judge_evidence:
-        if any(item.fixture.origin != "synthetic" for item in validated.resolved_cases):
-            raise RunPlanError("Judge evidence requires curated synthetic fixtures.")
-        if {"hint", "repository_instructions"}.intersection(resolved_overrides):
-            raise RunPlanError(
-                "Judge evidence accepts hints and instructions from the eval assets only."
-            )
+    capture_judge_evidence = (
+        mode == "live"
+        and not {"hint", "repository_instructions"}.intersection(resolved_overrides)
+        and all(item.fixture.origin == "synthetic" for item in validated.resolved_cases)
+    )
     entries: list[RunEntry] = []
     selected_models = models or (None,)
     for item in validated.resolved_cases:

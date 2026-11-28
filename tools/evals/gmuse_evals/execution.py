@@ -47,7 +47,7 @@ class CaseExecutionResult:
         raw_prompt: Debug prompt file path, rather than prompt text. Debug
             paths and repository context are excluded from ``as_metadata``.
         canonical_staged_diff: The exact staged diff before prompt truncation.
-            Available for opt-in capture in synthetic fixture logs.
+            Available for capture in curated synthetic fixture logs.
     """
 
     entry_id: str

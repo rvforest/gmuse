@@ -371,10 +371,10 @@ uv run pytest tests/integration/test_eval_live_guardrails.py tests/integration/t
 
 Live judging uses curated synthetic fixtures and an explicit LiteLLM model
 name, using the same model identifiers and credentials as candidate generation.
-Generate candidates with `--capture-judge-evidence` to save synthetic diffs and
-effective context in the candidate log.
-Put any hints and repository instructions in the curated assets. Runs using
-the flag reject runtime overrides for those fields.
+Live runs of synthetic fixtures save the diffs and effective context in the
+candidate log. For judgeable runs, put any hints and repository instructions in
+the curated assets. Check mode, suites with nonsynthetic fixtures, and runs with
+runtime hints or repository instructions produce logs for offline scoring.
 
 Use the smoke suite for a pipeline check and the core suite for a small
 comparison. This example generates two candidates for each of four cases in
@@ -384,7 +384,7 @@ the same format, then scores the saved candidates with a single judge.
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite core --format conventional \
   --model gpt-4.1-mini --model gpt-4.1-nano \
-  --limit-samples 8 --capture-judge-evidence --yes \
+  --limit-samples 8 --yes \
   --log-dir .gmuse-evals/compare/candidates
 
 uv run python -m tools.evals.gmuse_evals score \

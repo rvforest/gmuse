@@ -206,11 +206,6 @@ def run(
     ),
     preserve_debug: bool = typer.Option(False, "--preserve-debug"),
     strict_composition: bool = typer.Option(False, "--strict-composition"),
-    capture_judge_evidence: bool = typer.Option(
-        False,
-        "--capture-judge-evidence",
-        help="Save curated synthetic diffs and context in the log for live judging.",
-    ),
 ) -> None:
     """Run a validated suite through the production-path Inspect runner.
 
@@ -268,7 +263,6 @@ def run(
             formats=(format,) if format else (),
             overrides=overrides,
             guardrails=guardrails,
-            capture_judge_evidence=capture_judge_evidence,
         )
     except (EvalLoadError, RunPlanError) as error:
         typer.echo(f"Error: {error}")
@@ -304,6 +298,11 @@ def run(
     if plan.capture_judge_evidence:
         typer.echo(
             "Judge evidence: synthetic diffs and context will be saved in the log"
+        )
+    elif mode == "live":
+        typer.echo(
+            "Judge evidence unavailable: live scoring requires synthetic fixtures "
+            "and any hints or repository instructions to come from the eval assets."
         )
     formats = dict.fromkeys(entry.generation.format for entry in plan.entries)
     typer.echo(f"Formats: {', '.join(formats)}")

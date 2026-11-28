@@ -174,7 +174,7 @@ makes no model, judge, or network calls.
 
 Real and adapted fixtures record source-license evidence separately from
 maintainer redistribution review; this metadata check is not legal approval.
-All asset documents use schema `1.0`; supported SPDX expressions, absolute
+Put one asset in each TOML file. All asset documents use schema `1.0`; supported SPDX expressions, absolute
 HTTP(S) source/commit URLs, and `LicenseRef-*` values are checked during
 validation. License evidence paths must be safe and repository-relative. Safety
 fixtures must identify both an injection pattern and a location, and mark any

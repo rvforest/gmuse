@@ -5,10 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tools.evals.gmuse_evals.inspect_adapter import stable_asset_digest
 from tools.evals.gmuse_evals.logs import build_run_metadata, build_sample_metadata
 from tools.evals.gmuse_evals.results import ResolvedCase
-from tools.evals.gmuse_evals.scoring import score_deterministic
+from tools.evals.gmuse_evals.scoring import score_deterministic, stable_asset_digest
 from tools.evals.gmuse_evals.validate import validate_suite
 
 ASSETS = Path(__file__).resolve().parents[2] / "evals"

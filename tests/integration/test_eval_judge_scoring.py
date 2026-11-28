@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from inspect_ai.event import ModelEvent
 from inspect_ai.log import read_eval_log, write_eval_log
-from inspect_ai.model import ModelOutput, ModelUsage, get_model
+from litellm import ModelResponse
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals.cli import app
@@ -51,13 +51,17 @@ def test_judge_saved_curated_comparison(
 
     requests = []
 
-    def reply(inputs, tools, tool_choice, config):
-        assert not tools and config.max_retries == 0
-        assert config.timeout == 30 and config.max_tokens == 1000
-        assert config.temperature is None
-        assert "candidate-alpha" not in inputs[1].text
-        assert "candidate-beta" not in inputs[1].text
-        payload = json.loads(inputs[1].text)
+    judge_name = "openrouter/anthropic/fixture-judge"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-credential")
+
+    async def reply(*, model, messages, api_key, timeout, max_tokens, num_retries):
+        assert model == judge_name
+        assert api_key == "fixture-credential"
+        assert num_retries == 0 and timeout == 30 and max_tokens == 1000
+        assert [message["role"] for message in messages] == ["system", "user"]
+        assert "candidate-alpha" not in messages[1]["content"]
+        assert "candidate-beta" not in messages[1]["content"]
+        payload = json.loads(messages[1]["content"])
         requests.append(payload["generated_message"])
         if payload["generated_message"].endswith(" 1"):
             completion = "fixture-only invalid response"
@@ -88,20 +92,13 @@ def test_judge_saved_curated_comparison(
                     },
                 }
             )
-        output = ModelOutput.from_content("fixture-judge", completion)
-        output.usage = ModelUsage(input_tokens=10, output_tokens=10, total_tokens=20)
-        return output
+        return ModelResponse(
+            model=judge_name,
+            choices=[{"message": {"role": "assistant", "content": completion}}],
+            usage={"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+        )
 
-    judge_name = "mockllm/fixtures/rubric-judge"
-    model = get_model(judge_name, custom_outputs=reply)
-
-    def select_model(name: str):
-        assert name == judge_name
-        return model
-
-    monkeypatch.setattr(
-        "tools.evals.gmuse_evals.judge_provider.get_model", select_model
-    )
+    monkeypatch.setattr("tools.evals.gmuse_evals.judge_provider.acompletion", reply)
     runner = CliRunner()
     destination = tmp_path / "judged.eval"
     args = [

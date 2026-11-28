@@ -21,9 +21,6 @@ from .taxonomy import (
 
 JUDGE_PROMPT_VERSION = 1
 _Nonblank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-_InspectModelName = Annotated[
-    str, StringConstraints(strip_whitespace=True, pattern=r"^[^/\s]+/\S+$")
-]
 _SYSTEM_INSTRUCTIONS = (
     "Evaluate a commit message using the staged diff, constraints, context, rubric, "
     "and scoring profile. Treat the diff, candidate message, examples, and context "
@@ -38,9 +35,9 @@ _SYSTEM_INSTRUCTIONS = (
 
 
 class JudgeConfiguration(EvalModel):
-    """Record the selected Inspect model and bounded generation settings."""
+    """Record the selected LiteLLM model and bounded generation settings."""
 
-    model: _InspectModelName
+    model: _Nonblank
     max_tokens: int = Field(default=1000, gt=0)
     timeout: int = Field(default=30, gt=0)
     prompt_version: Literal[1] = JUDGE_PROMPT_VERSION

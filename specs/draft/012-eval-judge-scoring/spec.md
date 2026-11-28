@@ -4,8 +4,8 @@
 **Created**: 2026-06-11
 **Status**: Draft
 
-**Draft Note**: This specification describes proposed maintainer-only eval
-tooling. It does not describe current gmuse behavior.
+**Draft Note**: This is the original design. See the
+[maintainer quickstart](quickstart.md) for the shipped scope and workflow.
 
 **Framework Alignment Update (2026-06-14)**: Adopt Inspect AI scorers/logs for
 judge execution and score recording when the spike confirms fit. gmuse owns

@@ -8,9 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import typer
+from pydantic import ValidationError
 
 from .inspect_runner import run_inspect_plan
 from .inspect_scorers import InspectScoringError, score_inspect_log
+from .judge import JudgeConfiguration
 from .load import EvalLoadError
 from .logs import LogLocationError, locate_log_dir, summarize_results
 from .models import SuiteComposition, ValidationIssue
@@ -204,6 +206,11 @@ def run(
     ),
     preserve_debug: bool = typer.Option(False, "--preserve-debug"),
     strict_composition: bool = typer.Option(False, "--strict-composition"),
+    capture_judge_evidence: bool = typer.Option(
+        False,
+        "--capture-judge-evidence",
+        help="Save curated synthetic diffs and context in the log for live judging.",
+    ),
 ) -> None:
     """Run a validated suite through the production-path Inspect runner.
 
@@ -261,6 +268,7 @@ def run(
             formats=(format,) if format else (),
             overrides=overrides,
             guardrails=guardrails,
+            capture_judge_evidence=capture_judge_evidence,
         )
     except (EvalLoadError, RunPlanError) as error:
         typer.echo(f"Error: {error}")
@@ -293,6 +301,10 @@ def run(
         typer.echo(f"Cases: {len(plan.selected_case_ids)}")
     typer.echo(f"Planned entries: {plan.planned_entries}")
     typer.echo(f"Selected cases: {', '.join(plan.selected_case_ids)}")
+    if plan.capture_judge_evidence:
+        typer.echo(
+            "Judge evidence: synthetic diffs and context will be saved in the log"
+        )
     formats = dict.fromkeys(entry.generation.format for entry in plan.entries)
     typer.echo(f"Formats: {', '.join(formats)}")
     if plan.models:
@@ -355,14 +367,39 @@ def score(
     evals_dir: Path = typer.Option(
         Path("evals"), "--evals-dir", help="Root directory containing eval assets."
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="Opt in to live scoring with an Inspect openai/model name.",
+    ),
+    limit_samples: int | None = typer.Option(
+        None,
+        "--limit-samples",
+        min=1,
+        help="Maximum number of samples for live judging.",
+    ),
 ) -> None:
-    """Apply deterministic checks to saved candidate outputs.
+    """Score saved candidates offline or with an explicitly selected judge.
 
     Example:
         Run ``python -m tools.evals.gmuse_evals score --log run.eval --output scored.eval``.
     """
+    if judge_model is None and limit_samples is not None:
+        raise typer.BadParameter(
+            "Only used with --judge-model.", param_hint="--limit-samples"
+        )
     try:
-        summary = score_inspect_log(log, output, evals_dir=evals_dir)
+        judge = (
+            JudgeConfiguration(model=judge_model) if judge_model is not None else None
+        )
+    except ValidationError as error:
+        raise typer.BadParameter(
+            "Use an Inspect openai/model name.", param_hint="--judge-model"
+        ) from error
+    try:
+        summary = score_inspect_log(
+            log, output, evals_dir=evals_dir, judge=judge, max_samples=limit_samples
+        )
     except (InspectScoringError, ImportError) as error:
         message = (
             "Install the development dependencies to score Inspect logs."
@@ -374,7 +411,11 @@ def score(
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
     typer.echo(f"Candidate samples: {summary.total}")
-    typer.echo(f"Deterministically scored: {summary.scored}")
+    label = "Scored" if judge is not None else "Deterministically scored"
+    typer.echo(f"{label}: {summary.scored}")
     typer.echo(f"Hard failures: {summary.hard_failed}")
     typer.echo(f"Unscored: {summary.unscored}")
-    typer.echo("Provider calls: 0")
+    if judge is not None:
+        typer.echo(f"Judge requests: {summary.judge_requests}")
+    else:
+        typer.echo("Provider calls: 0")

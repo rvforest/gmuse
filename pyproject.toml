@@ -63,6 +63,7 @@ dev = [
   "license-expression>=30.0",
   "inspect-ai>=0.3.120",
   "nox>=2026",
+  "openai>=2.20.0",
   "pre-commit>=4.2.0",
   "pydantic>=2.0",
   "pyrefly>=0.16.0",

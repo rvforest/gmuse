@@ -1,0 +1,206 @@
+"""Exercise native judging on a saved, capped comparison of synthetic fixtures."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from inspect_ai.event import ModelEvent
+from inspect_ai.log import read_eval_log, write_eval_log
+from inspect_ai.model import ModelOutput, ModelUsage, get_model
+from typer.testing import CliRunner
+
+from tools.evals.gmuse_evals.cli import app
+from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
+from tools.evals.gmuse_evals.inspect_scorers import JUDGE_SCORER_NAME
+from tools.evals.gmuse_evals.run_plan import Guardrails, RunPlanError, build_run_plan
+from tools.evals.gmuse_evals.validate import validate_suite
+
+
+def test_judge_saved_curated_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    plan = build_run_plan(
+        validate_suite("evals", "core"),
+        mode="live",
+        models=("openai/candidate-alpha", "openai/candidate-beta"),
+        formats=("conventional",),
+        guardrails=Guardrails(max_samples=8),
+        capture_judge_evidence=True,
+    )
+    assert len(plan.entries) == 8
+    responses = iter(
+        "x" * 90 if index == 0 else f"chore: candidate response {index}"
+        for index in range(len(plan.entries))
+    )
+    run = run_inspect_plan(
+        plan, log_dir=tmp_path / "source", response_generator=lambda: next(responses)
+    )
+    source = Path(run.logs[0].location)
+    original = source.read_bytes()
+    assert run.logs[0].metadata["judge_evidence_captured"] is True
+    assert "judge_evidence" not in run.results[0]
+    source_samples = run.logs[0].samples
+    assert source_samples is not None
+    assert all(
+        sample.metadata["judge_evidence"]["staged_diff"] for sample in source_samples
+    )
+    assert all(
+        "judge_evidence" not in sample.output.metadata for sample in source_samples
+    )
+
+    requests = []
+
+    def reply(inputs, tools, tool_choice, config):
+        assert not tools and config.max_retries == 0
+        assert config.timeout == 30 and config.max_tokens == 1000
+        assert "candidate-alpha" not in inputs[1].text
+        assert "candidate-beta" not in inputs[1].text
+        payload = json.loads(inputs[1].text)
+        requests.append(payload["generated_message"])
+        if payload["generated_message"].endswith(" 1"):
+            completion = "fixture-only invalid response"
+        elif payload["generated_message"].endswith(" 2"):
+            raise TimeoutError("simulated provider timeout")
+        else:
+            style = payload["style_context_applicable"]
+            completion = json.dumps(
+                {
+                    "judge_output_schema_version": 1,
+                    "scores": {
+                        "accuracy": 3,
+                        "message_quality": 4,
+                        "style_context_fit": 3 if style else None,
+                    },
+                    "usability": "usable",
+                    "hard_failure_findings": (
+                        ["privacy_leak"]
+                        if payload["generated_message"].endswith(" 3")
+                        else []
+                    ),
+                    "quality_errors": [],
+                    "rationales": {
+                        "accuracy": "Fixture judgment",
+                        "message_quality": "Clear",
+                        "style_context_fit": "Fits" if style else None,
+                        "usability": "Usable",
+                    },
+                }
+            )
+        output = ModelOutput.from_content("fixture-judge", completion)
+        output.usage = ModelUsage(input_tokens=10, output_tokens=10, total_tokens=20)
+        return output
+
+    model = get_model("mockllm/fixture-judge", custom_outputs=reply)
+
+    def select_model(name: str):
+        assert name == "openai/fixture-judge"
+        return model
+
+    monkeypatch.setattr(
+        "tools.evals.gmuse_evals.judge_provider.get_judge_model", select_model
+    )
+    runner = CliRunner()
+    destination = tmp_path / "judged.eval"
+    args = [
+        "score",
+        "--log",
+        str(source),
+        "--output",
+        str(destination),
+        "--judge-model",
+        "openai/fixture-judge",
+    ]
+    for cap, error in [
+        ([], "positive --limit-samples"),
+        (["--limit-samples", "7"], "exceed"),
+    ]:
+        refused = runner.invoke(app, args + cap)
+        assert refused.exit_code == 2
+        assert error in refused.output
+        assert not requests
+        assert not destination.exists()
+
+    before_capture = run.logs[0].model_copy(deep=True)
+    del before_capture.eval.metadata["judge_evidence_captured"]
+    prior_source = tmp_path / "before-capture.eval"
+    write_eval_log(before_capture, prior_source)
+    refused = runner.invoke(
+        app, [*args[:2], str(prior_source), *args[3:], "--limit-samples", "8"]
+    )
+    assert refused.exit_code == 2
+    assert "scored offline" in refused.output
+    assert not requests and not destination.exists()
+
+    result = runner.invoke(app, args + ["--limit-samples", "8"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert "Judge requests: 7" in result.output
+    assert "Unscored: 2" in result.output
+    assert "Hard failures: 2" in result.output
+    assert len(requests) == len(set(requests)) == 7
+    assert source.read_bytes() == original
+    with destination.open("rb") as stream:
+        scored = read_eval_log(stream, resolve_attachments=True)
+    assert scored.samples is not None
+    assert [s.output for s in scored.samples] == [s.output for s in source_samples]
+    scores_by_message = {}
+    records_by_message = {}
+    for sample in scored.samples:
+        assert sample.scores is not None
+        score = sample.scores[JUDGE_SCORER_NAME]
+        assert score.metadata is not None
+        scores_by_message[sample.output.completion] = score
+        records_by_message[sample.output.completion] = score.metadata
+
+    invalid = next(s for s in scored.samples if s.output.completion.endswith(" 1"))
+    assert scores_by_message[invalid.output.completion].reason == "judge_parse_error"
+    assert any(
+        isinstance(event, ModelEvent)
+        and event.output.completion == "fixture-only invalid response"
+        for event in invalid.events
+    )
+    assert scores_by_message["chore: candidate response 2"].reason == "timeout"
+    hard_failed = records_by_message["x" * 90]
+    assert hard_failed["judge_status"] == "skipped_hard_failure"
+    judge_hard_failed = records_by_message["chore: candidate response 3"]
+    assert judge_hard_failed["effective_ratings"]["usability"] == "unusable"
+    judged = records_by_message["chore: candidate response 4"]
+    assert judged["effective_ratings"]["accuracy"] == 3
+    assert judged["judge_configuration"]["model"] == "openai/fixture-judge"
+    assert not list(tmp_path.rglob(".gmuse-evidence"))
+    assert not list(tmp_path.rglob(".gmuse-judge-responses"))
+
+
+@pytest.mark.parametrize("override", ["--hint", "--repository-instructions"])
+def test_capture_refuses_runtime_text_overrides(tmp_path: Path, override: str) -> None:
+    instructions = tmp_path / "instructions.txt"
+    instructions.write_text("Example runtime context")
+    log_dir = tmp_path / "inspect"
+    result = CliRunner().invoke(
+        app,
+        [
+            "run",
+            "--mode",
+            "check",
+            "--capture-judge-evidence",
+            "--log-dir",
+            str(log_dir),
+            override,
+            str(instructions),
+        ],
+    )
+    assert result.exit_code == 2
+    assert "from the eval assets only" in result.output
+    assert not log_dir.exists()
+
+
+def test_capture_requires_synthetic_fixtures() -> None:
+    suite = validate_suite("evals", "smoke")
+    case = suite.resolved_cases[0]
+    real = replace(case, fixture=case.fixture.model_copy(update={"origin": "real"}))
+    with pytest.raises(RunPlanError, match="curated synthetic fixtures"):
+        build_run_plan(
+            replace(suite, resolved_cases=(real,)),
+            mode="check",
+            capture_judge_evidence=True,
+        )

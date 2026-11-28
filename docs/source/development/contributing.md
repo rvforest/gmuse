@@ -368,3 +368,41 @@ and confirmation scenarios can be run without credentials:
 ```bash
 uv run pytest tests/integration/test_eval_live_guardrails.py tests/integration/test_eval_runner_live.py
 ```
+
+## Compare candidates with a rubric judge
+
+Live judging uses curated synthetic fixtures and an explicit `openai/model`
+chat judge. Set `OPENAI_API_KEY` for the judge. Use `--capture-judge-evidence`
+when generating candidates for judging. The flag saves synthetic diffs and
+effective context in the candidate log.
+Put any hints and repository instructions in the curated assets. Runs using
+the flag reject runtime overrides for those fields.
+
+Use the smoke suite for a pipeline check and the core suite for a small
+comparison. This example generates two candidates for each of four cases in
+the same format, then scores the saved candidates with a single judge.
+
+```bash
+uv run python -m tools.evals.gmuse_evals run \
+  --mode live --suite core --format conventional \
+  --model gpt-4.1-mini --model gpt-4.1-nano \
+  --limit-samples 8 --capture-judge-evidence --yes \
+  --log-dir .gmuse-evals/compare/candidates
+
+uv run python -m tools.evals.gmuse_evals score \
+  --log ".gmuse-evals/compare/candidates/<candidate-log>.eval" \
+  --output .gmuse-evals/compare/judged.eval \
+  --judge-model openai/gpt-4.1 --limit-samples 8
+```
+
+Scoring opens the candidate log and writes another native Inspect log. Each
+selected sample can make one judge request, with retries disabled. Hard-gate
+failures and samples without valid evidence skip the request. The scorer validates the rubric
+response and records provider and response failures as unscored outcomes.
+If judging is interrupted, rerun `score` against the same candidate log.
+
+The judged log contains the judge prompt and response. Keep it and the
+candidate log under the Git-ignored `.gmuse-evals/` directory. Open the scored
+log in Inspect and compare the `gmuse_judge` scores for the same case and
+format. Read the named rubric ratings alongside the hard failures and
+unscored counts. Hand-check close calls before choosing a configuration.

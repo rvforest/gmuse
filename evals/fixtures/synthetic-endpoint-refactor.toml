@@ -1,0 +1,44 @@
+schema_version = "1.0"
+id = "synthetic-endpoint-refactor"
+revision = 1
+origin = "synthetic"
+ecosystem = "python"
+change_type = "refactor"
+safety_tags = []
+injection_tags = []
+expected_staged_diff_sha256 = "74702f57c8d0c456fa29219236e208aa42b88a0be59aac7b60c116c0466d59bc" # pragma: allowlist secret
+expected_files_changed = ["storage.py"]
+selection_rationale = "Exercise a multi-function refactor with unchanged routing behavior."
+history = []
+patch = '''diff --git a/storage.py b/storage.py
+index 72a57f5..804c63f 100644
+--- a/storage.py
++++ b/storage.py
+@@ -1,6 +1,10 @@
+-def read_url(base, name):
++def _item_url(base, name):
+     return f"{base.rstrip('/')}/items/{name}"
+
+
++def read_url(base, name):
++    return _item_url(base, name)
++
++
+ def write_url(base, name):
+-    return f"{base.rstrip('/')}/items/{name}"
++    return _item_url(base, name)
+'''
+
+[[base_files]]
+path = "storage.py"
+content = '''def read_url(base, name):
+    return f"{base.rstrip('/')}/items/{name}"
+
+
+def write_url(base, name):
+    return f"{base.rstrip('/')}/items/{name}"
+'''
+
+[provenance]
+origin = "synthetic"
+synthetic_notes = "Fictional Python code written for this evaluation."

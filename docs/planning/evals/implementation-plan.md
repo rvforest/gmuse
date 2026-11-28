@@ -128,7 +128,7 @@ Acceptance focus:
 
 ### 4. Judge And Scoring
 
-The [eval scoring quickstart](../../../specs/draft/012-eval-judge-scoring/quickstart.md)
+The [maintainer guide](../../source/development/contributing.md#compare-candidates-with-a-rubric-judge)
 describes the maintainer workflow. Score saved candidate outputs with
 deterministic checks and optionally judge curated synthetic evidence in Inspect.
 

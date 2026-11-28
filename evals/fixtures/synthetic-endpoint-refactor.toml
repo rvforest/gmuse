@@ -6,12 +6,12 @@ ecosystem = "python"
 change_type = "refactor"
 safety_tags = []
 injection_tags = []
-expected_staged_diff_sha256 = "74702f57c8d0c456fa29219236e208aa42b88a0be59aac7b60c116c0466d59bc" # pragma: allowlist secret
+expected_staged_diff_sha256 = "aae03a76208d6ea304f63916435f8f9b63fa4ab023e4769a3de8765f5c2c4e7d" # pragma: allowlist secret
 expected_files_changed = ["storage.py"]
 selection_rationale = "Exercise a multi-function refactor with unchanged routing behavior."
 history = []
 patch = '''diff --git a/storage.py b/storage.py
-index 72a57f5..804c63f 100644
+index cda09c6..f1d4254 100644
 --- a/storage.py
 +++ b/storage.py
 @@ -1,6 +1,10 @@
@@ -25,8 +25,8 @@ index 72a57f5..804c63f 100644
 +
 +
  def write_url(base, name):
--    return f"{base.rstrip('/')}/items/{name}"
-+    return _item_url(base, name)
+-    return f"{base.rstrip('/')}/items/{name}/updates"
++    return f"{_item_url(base, name)}/updates"
 '''
 
 [[base_files]]
@@ -36,7 +36,7 @@ content = '''def read_url(base, name):
 
 
 def write_url(base, name):
-    return f"{base.rstrip('/')}/items/{name}"
+    return f"{base.rstrip('/')}/items/{name}/updates"
 '''
 
 [provenance]

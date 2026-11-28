@@ -42,7 +42,21 @@ class LiteLLMJudgeAPI(ModelAPI):
         tool_choice: ToolChoice,
         config: GenerateConfig,
     ) -> ModelOutput:
-        """Convert the blinded text prompt and its response for native logging."""
+        """Convert the blinded text prompt and its response for native logging.
+
+        Args:
+            input: System and user messages for one rubric judgment.
+            tools: Tool definitions supplied by Inspect. The judge ignores them.
+            tool_choice: Tool selection supplied by Inspect. The judge ignores it.
+            config: Request settings, including the timeout and response token limit.
+
+        Returns:
+            Inspect model output containing the response and available token usage.
+
+        Raises:
+            ValueError: If the input contains unsupported message roles or the
+                provider does not return a non-streaming response.
+        """
         messages: list[dict[str, str]] = []
         for message in input:
             if not isinstance(message, (ChatMessageSystem, ChatMessageUser)):
@@ -77,5 +91,12 @@ class LiteLLMJudgeAPI(ModelAPI):
 
 
 def get_judge_model(configured_model: str) -> Model:
-    """Wrap the evaluator's LiteLLM model in an Inspect model."""
+    """Wrap the evaluator's LiteLLM model in an Inspect model.
+
+    Args:
+        configured_model: LiteLLM model ID selected by the evaluator.
+
+    Returns:
+        Inspect model configured to use the selected LiteLLM model.
+    """
     return get_model(f"gmuse-litellm/{configured_model}")

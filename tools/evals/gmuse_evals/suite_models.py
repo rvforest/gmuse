@@ -61,13 +61,21 @@ class EvalCase(EvalModel):
     @field_validator("schema_version")
     @classmethod
     def validate_schema_version(cls, value: str) -> str:
-        """Reject case documents from unsupported schema revisions."""
+        """Reject case documents from unsupported schema revisions.
+
+        Args:
+            value: Schema version declared in the asset.
+        """
         return validate_current_schema(value)
 
     @field_validator("formats")
     @classmethod
     def validate_unique_formats(cls, value: list[FormatName]) -> list[FormatName]:
-        """Ensure each case contributes at most once to a format count."""
+        """Ensure each case contributes at most once to a format count.
+
+        Args:
+            value: Output formats supported by the case.
+        """
         if len(value) != len(set(value)):
             raise ValueError("case formats must be unique")
         return value
@@ -75,7 +83,11 @@ class EvalCase(EvalModel):
     @field_validator("tags")
     @classmethod
     def validate_unique_tags(cls, value: list[str]) -> list[str]:
-        """Keep case classification deterministic."""
+        """Keep case classification deterministic.
+
+        Args:
+            value: Classification tags assigned to the case.
+        """
         if len(value) != len(set(value)):
             raise ValueError("case tags must be unique")
         return value
@@ -101,7 +113,11 @@ class CompositionGoal(EvalModel):
     @field_validator("selector")
     @classmethod
     def validate_selector(cls, value: str) -> str:
-        """Require one of the documented scenario selectors."""
+        """Require one of the documented scenario selectors.
+
+        Args:
+            value: Field used to select cases for a composition goal.
+        """
         if value not in SUPPORTED_COMPOSITION_SELECTORS:
             raise ValueError(f"unsupported composition selector {value!r}")
         return value
@@ -151,13 +167,21 @@ class EvalSuite(EvalModel):
     @field_validator("schema_version")
     @classmethod
     def validate_schema_version(cls, value: str) -> str:
-        """Reject suite documents from unsupported schema revisions."""
+        """Reject suite documents from unsupported schema revisions.
+
+        Args:
+            value: Schema version declared in the asset.
+        """
         return validate_current_schema(value)
 
     @field_validator("case_ids")
     @classmethod
     def validate_unique_case_ids(cls, value: list[str]) -> list[str]:
-        """Keep suite membership unambiguous."""
+        """Keep suite membership unambiguous.
+
+        Args:
+            value: Case IDs included in the suite.
+        """
         if len(value) != len(set(value)):
             raise ValueError("suite case IDs must be unique")
         return value

@@ -24,7 +24,11 @@ def _debug_directory(log_dir: Path) -> Path:
 
 
 def build_dataset(plan: RunPlan) -> list[Any]:
-    """Build one Inspect ``Sample`` for every selected run entry."""
+    """Build one Inspect ``Sample`` for every selected run entry.
+
+    Args:
+        plan: Ordered run entries to convert to Inspect samples.
+    """
     from inspect_ai.dataset import Sample
 
     return [

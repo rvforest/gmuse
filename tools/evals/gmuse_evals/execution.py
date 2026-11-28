@@ -64,7 +64,11 @@ class CaseExecutionResult:
     canonical_staged_diff: str | None = None
 
     def as_metadata(self, entry: RunEntry) -> dict[str, object]:
-        """Return Inspect-safe sample metadata, including invalid output."""
+        """Return Inspect-safe sample metadata, including invalid output.
+
+        Args:
+            entry: Run entry that supplies the candidate's identity and settings.
+        """
         from .logs import build_sample_metadata
 
         return build_sample_metadata(

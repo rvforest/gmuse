@@ -42,7 +42,11 @@ class OperationalError:
 
 
 def classify_error(error: BaseException) -> OperationalError:
-    """Translate provider and fixture failures into deterministic categories."""
+    """Translate provider and fixture failures into deterministic categories.
+
+    Args:
+        error: Exception raised during fixture setup or candidate generation.
+    """
     text = str(error).lower()
     name = type(error).__name__
     if isinstance(error, (CredentialError,)) or any(

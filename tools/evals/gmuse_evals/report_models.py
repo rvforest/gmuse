@@ -69,6 +69,9 @@ class SuiteComposition(EvalModel):
     def group(self, name: str) -> CompositionGroup | None:
         """Return a named group, if the resolved cases contributed to it.
 
+        Args:
+            name: Display name of the composition group.
+
         Example:
             >>> SuiteComposition(groups=[]).group("Changes") is None
             True

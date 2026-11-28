@@ -35,7 +35,11 @@ class ScoringDimension(EvalModel):
     @field_validator("anchors")
     @classmethod
     def validate_anchors(cls, value: dict[int, str]) -> dict[int, str]:
-        """Require non-empty, distinct meanings for ratings one through four."""
+        """Require non-empty, distinct meanings for ratings one through four.
+
+        Args:
+            value: Mapping from numeric ratings to their descriptions.
+        """
         if set(value) != {1, 2, 3, 4}:
             raise ValueError(
                 "scoring dimensions require exactly anchors 1, 2, 3, and 4"
@@ -97,7 +101,11 @@ class ScoringProfile(EvalModel):
     @field_validator("schema_version")
     @classmethod
     def validate_schema_version(cls, value: str) -> str:
-        """Reject scoring profiles from unsupported schema revisions."""
+        """Reject scoring profiles from unsupported schema revisions.
+
+        Args:
+            value: Schema version declared in the asset.
+        """
         return validate_current_schema(value)
 
     @model_validator(mode="after")
@@ -206,7 +214,11 @@ class AnnotatedExample(EvalModel):
     @field_validator("expected_gate_ids", "expected_failure_ids")
     @classmethod
     def validate_unique_references(cls, value: list[str]) -> list[str]:
-        """Reject duplicate references in one expected assessment."""
+        """Reject duplicate references in one expected assessment.
+
+        Args:
+            value: Gate or failure IDs referenced by the rubric example.
+        """
         if len(value) != len(set(value)):
             raise ValueError("example references must be unique")
         return value
@@ -243,7 +255,11 @@ class EvalRubric(EvalModel):
     @field_validator("schema_version")
     @classmethod
     def validate_schema_version(cls, value: str) -> str:
-        """Reject rubric documents from unsupported schema revisions."""
+        """Reject rubric documents from unsupported schema revisions.
+
+        Args:
+            value: Schema version declared in the asset.
+        """
         return validate_current_schema(value)
 
     @model_validator(mode="after")

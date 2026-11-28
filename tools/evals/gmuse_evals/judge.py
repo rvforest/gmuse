@@ -97,7 +97,18 @@ def build_judge_prompt(
     format_name: str,
     max_chars: int | None,
 ) -> JudgePrompt:
-    """Build a prompt using only the rubric and the evidence needed to score."""
+    """Build a prompt using only the rubric and the evidence needed to score.
+
+    Args:
+        evidence: Saved staged diff and context visible to candidate generation.
+        case: Resolved rubric and scoring profile used to judge the candidate.
+        message: Generated commit message to assess.
+        format_name: Expected commit message format.
+        max_chars: Expected character limit, or None if no limit applies.
+
+    Returns:
+        The system and user prompts and whether style scoring applies.
+    """
     context = evidence.context.model_dump(mode="json", exclude_defaults=True)
     payload = {
         "staged_diff": evidence.staged_diff,
@@ -125,7 +136,20 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def parse_judge_response(raw: str, *, style_context_applicable: bool) -> JudgeResult:
-    """Accept one strict rubric object with ratings for all applicable dimensions."""
+    """Accept one strict rubric object with ratings for all applicable dimensions.
+
+    Args:
+        raw: Judge response text containing a single JSON object.
+        style_context_applicable: Whether both the style rating and rationale must
+            be present. Otherwise, both must be null.
+
+    Returns:
+        The validated rubric result.
+
+    Raises:
+        JudgeResponseError: If the response has invalid JSON, violates the
+            rubric schema, or has inconsistent style fields.
+    """
     try:
         decoded = json.loads(raw, object_pairs_hook=_unique_fields)
         result = JudgeResult.model_validate(decoded, strict=True)

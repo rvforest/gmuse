@@ -200,6 +200,24 @@ def run(
 ) -> None:
     """Run a validated suite through the production-path Inspect runner.
 
+    Args:
+        mode: Execution mode, either offline check or live generation.
+        suite: ID of the suite to run.
+        evals_dir: Directory containing eval assets.
+        model: Candidate model IDs for live generation.
+        format: Optional commit message format override.
+        history_depth: Optional limit on recent commits included in the prompt.
+        include_branch: Optional override for including branch context.
+        hint: Optional hint to include in the generation prompt.
+        repository_instructions: Optional path to instructions for candidate generation.
+        max_chars: Optional maximum commit message length.
+        temperature: Optional sampling temperature override.
+        max_tokens: Optional maximum tokens per generation response.
+        limit_samples: Sample cap override. Live execution defaults to ten.
+        log_dir: Optional destination directory for Inspect logs.
+        preserve_debug: Whether to save temporary repositories and raw prompts.
+        strict_composition: Whether to treat advisory composition shortfalls as errors.
+
     Raises:
         typer.Exit: If validation or execution fails.
 
@@ -313,6 +331,13 @@ def score(
     ),
 ) -> None:
     """Score saved candidates offline or with an explicitly selected judge.
+
+    Args:
+        log: Path to the saved candidate Inspect log.
+        output: Path for the new scored Inspect log.
+        evals_dir: Directory containing eval assets.
+        judge_model: Optional LiteLLM model ID that opts in to rubric judging.
+        limit_samples: Sample cap override. Live execution defaults to ten.
 
     Example:
         Run ``python -m tools.evals.gmuse_evals score --log run.eval --output scored.eval``.

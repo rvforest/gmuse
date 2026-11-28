@@ -39,4 +39,4 @@ ratings = { accuracy = 1, message_quality = 2 }
 usability = "unusable"
 expected_gate_ids = []
 expected_failure_ids = ["unsupported-feature"]
-rationale = "Both callers still build the same item URL."
+rationale = "The read and write URLs each stay the same as before the refactor."

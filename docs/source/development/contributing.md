@@ -382,10 +382,20 @@ LiteLLM retries disabled.
 Hard-gate failures and samples without valid evidence skip the judge. The
 scorer validates rubric responses and records provider and response failures
 as unscored outcomes.
-If judging is interrupted, rerun `score` against the same candidate log.
+To rerun judging or try another judge, reuse the same candidate log and choose
+a fresh output path.
 
 The judged log contains the judge prompt and response. Keep it and the
 candidate log under the Git-ignored `.gmuse-evals/` directory. Open the scored
 log in Inspect and compare the `gmuse_judge` scores for the same case and
 format. Read the named rubric ratings alongside the hard failures and
 unscored counts. Hand-check close calls before choosing a configuration.
+
+## Inspect eval logs
+
+Start the viewer with `uv run inspect view --log-dir <log-directory>`. Open a
+sample and choose **Info → Metadata**. `generated_message` holds the returned
+commit message, and `production_validation` shows the validation result.
+For a run from a clean checkout with checked-in assets, use
+`gmuse_project_revision` to find the source commit and `staged_diff_digest`
+to verify the reconstructed diff.

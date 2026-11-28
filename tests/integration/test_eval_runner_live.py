@@ -57,37 +57,10 @@ def test_unsupported_limits_fail_before_execution(tmp_path, monkeypatch, option,
     assert not (tmp_path / "inspect").exists()
 
 
-def test_concurrency_alone_is_not_a_spend_guardrail():
-    result = CliRunner().invoke(
-        app,
-        [
-            "run",
-            "--mode",
-            "live",
-            "--suite",
-            "smoke",
-            "--model",
-            "test/model",
-            "--concurrency",
-            "1",
-            "--yes",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "--limit-samples" in result.stdout
-
-
-def test_live_preflight_requires_model_and_guardrail() -> None:
-    runner = CliRunner()
-    missing_model = runner.invoke(app, ["run", "--mode", "live", "--suite", "smoke"])
-    assert missing_model.exit_code != 0
-    assert "model" in missing_model.stdout
-
-    missing_limit = runner.invoke(
-        app, ["run", "--mode", "live", "--suite", "smoke", "--model", "test/model"]
-    )
-    assert missing_limit.exit_code != 0
-    assert "guardrail" in missing_limit.stdout
+def test_live_preflight_requires_model() -> None:
+    result = CliRunner().invoke(app, ["run", "--mode", "live", "--suite", "smoke"])
+    assert result.exit_code != 0
+    assert "model" in result.stdout
 
 
 def test_invalid_live_suite_fails_before_inspect_execution(tmp_path, monkeypatch):
@@ -201,7 +174,7 @@ def test_live_cancellation_does_not_create_logs(
     assert not (tmp_path / "inspect").exists()
 
 
-@pytest.mark.parametrize("limit", [None, "0", "-1", "1"])
+@pytest.mark.parametrize("limit", ["0", "-1", "1"])
 def test_yes_does_not_bypass_live_sample_guardrails(tmp_path, monkeypatch, limit):
     def unexpected_execution(*args, **kwargs):
         pytest.fail("invalid live limits must fail before Inspect execution")
@@ -354,9 +327,7 @@ def test_fresh_rerun_requires_limits_and_confirmation(tmp_path, monkeypatch):
     runner = CliRunner()
     args = ["run", "--mode", "live", "--model", "test/model"]
     original_dir = tmp_path / "original"
-    original = runner.invoke(
-        app, [*args, "--limit-samples", "5", "--yes", "--log-dir", str(original_dir)]
-    )
+    original = runner.invoke(app, [*args, "--yes", "--log-dir", str(original_dir)])
     assert original.exit_code == 0, original.output
     assert len(calls) == 5
     (original_log,) = original_dir.glob("*.eval")
@@ -365,7 +336,10 @@ def test_fresh_rerun_requires_limits_and_confirmation(tmp_path, monkeypatch):
     rerun_dir = tmp_path / "rerun"
     args.extend(["--log-dir", str(rerun_dir)])
     for guardrails, error in [
-        (["--yes"], "explicit --limit-samples"),
+        (
+            ["--model", "test/second", "--model", "test/third", "--yes"],
+            "exceed --limit-samples 10",
+        ),
         (["--limit-samples", "1", "--yes"], "exceed --limit-samples"),
         (["--limit-samples", "5"], "require --yes"),
     ]:

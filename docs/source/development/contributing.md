@@ -332,14 +332,14 @@ Open the `gmuse_deterministic` score metadata for each sample to see its checks,
 hard gates, or unscored reason. Hard failures set usability to `unusable`.
 This workflow records objective checks and hard failure evidence.
 
-Live runs require explicit model selection, a positive sample cap covering the
-entire selected matrix. Preview the work before making provider calls with
+Live runs require explicit model selection and use a sample cap covering the
+entire selected matrix. The cap defaults to 10. Preview the work with
 `--plan`:
 
 ```bash
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite smoke --model gpt-4.1-mini \
-  --limit-samples 5 --plan
+  --plan
 ```
 
 The preflight displays the suite revision, selected cases and models, planned
@@ -384,14 +384,17 @@ the same format, then scores the saved candidates with a single judge.
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite core --format conventional \
   --model gpt-4.1-mini --model gpt-4.1-nano \
-  --limit-samples 8 --yes \
+  --yes \
   --log-dir .gmuse-evals/compare/candidates
 
 uv run python -m tools.evals.gmuse_evals score \
   --log ".gmuse-evals/compare/candidates/<candidate-log>.eval" \
   --output .gmuse-evals/compare/judged.eval \
-  --judge-model openai/gpt-4.1 --limit-samples 8
+  --judge-model openai/gpt-4.1
 ```
+
+Live judging defaults to a cap of 10 samples. Use `--limit-samples` to
+change the cap for live generation or judging.
 
 Scoring opens the candidate log and writes another native Inspect log. The cap
 bounds the scorer to one LiteLLM call per eligible sample, with Inspect and

@@ -19,6 +19,8 @@ from .models import SuiteComposition, ValidationIssue
 from .run_plan import Guardrails, RunPlanError, build_run_plan
 from .validate import validate_suite
 
+DEFAULT_LIVE_SAMPLE_LIMIT = 10
+
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
@@ -187,7 +189,11 @@ def run(
     max_chars: int | None = typer.Option(None, "--max-chars"),
     temperature: float | None = typer.Option(None, "--temperature"),
     max_tokens: int | None = typer.Option(None, "--max-tokens"),
-    limit_samples: int | None = typer.Option(None, "--limit-samples"),
+    limit_samples: int | None = typer.Option(
+        None,
+        "--limit-samples",
+        help=f"Maximum selected samples (live default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
+    ),
     limit_tokens: int | None = typer.Option(None, "--limit-tokens"),
     limit_cost: float | None = typer.Option(None, "--limit-cost"),
     limit_time: int | None = typer.Option(None, "--limit-time"),
@@ -243,6 +249,8 @@ def run(
         }.items()
         if value is not None
     }
+    if mode == "live" and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
     guardrails = Guardrails(
         max_samples=limit_samples,
         max_tokens=limit_tokens,
@@ -375,7 +383,7 @@ def score(
         None,
         "--limit-samples",
         min=1,
-        help="Maximum number of samples for live judging.",
+        help=f"Maximum samples for live judging (default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
     ),
 ) -> None:
     """Score saved candidates offline or with an explicitly selected judge.
@@ -395,6 +403,8 @@ def score(
         raise typer.BadParameter(
             "Choose a LiteLLM model name.", param_hint="--judge-model"
         ) from error
+    if judge is not None and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
     try:
         summary = score_inspect_log(
             log, output, evals_dir=evals_dir, judge=judge, max_samples=limit_samples

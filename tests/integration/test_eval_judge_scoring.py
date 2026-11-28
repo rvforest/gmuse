@@ -109,15 +109,22 @@ def test_judge_saved_curated_comparison(
         "--judge-model",
         judge_name,
     ]
-    for cap, error in [
-        ([], "positive --limit-samples"),
-        (["--limit-samples", "7"], "exceed"),
-    ]:
-        refused = runner.invoke(app, args + cap)
-        assert refused.exit_code == 2
-        assert error in refused.output
-        assert not requests
-        assert not destination.exists()
+    refused = runner.invoke(app, args + ["--limit-samples", "7"])
+    assert refused.exit_code == 2
+    assert "Selected samples 8 exceed --limit-samples 7" in refused.output
+    assert not requests and not destination.exists()
+
+    oversized = run.logs[0].model_copy(deep=True)
+    oversized.samples.extend(source_samples[:3])
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            "tools.evals.gmuse_evals.inspect_scorers._candidate_log",
+            lambda *_: (oversized, {}),
+        )
+        refused = runner.invoke(app, args)
+    assert refused.exit_code == 2
+    assert "Selected samples 11 exceed --limit-samples 10" in refused.output
+    assert not requests and not destination.exists()
 
     without_capture = run.logs[0].model_copy(deep=True)
     del without_capture.eval.metadata["judge_evidence_captured"]
@@ -130,7 +137,7 @@ def test_judge_saved_curated_comparison(
     assert "scored offline" in refused.output
     assert not requests and not destination.exists()
 
-    result = runner.invoke(app, args + ["--limit-samples", "8"])
+    result = runner.invoke(app, args)
     assert result.exit_code == 0, (result.output, result.exception)
     assert "Judge requests: 7" in result.output
     assert "Unscored: 2" in result.output

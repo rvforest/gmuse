@@ -1,6 +1,7 @@
 """Verify the native judge's retry bound against the locked OpenAI SDK."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -41,3 +42,4 @@ def test_openai_judge_does_not_retry_rate_limit(
 
     assert len(requests) == 1
     assert requests[0].url.path == "/v1/chat/completions"
+    assert "temperature" not in json.loads(requests[0].content)

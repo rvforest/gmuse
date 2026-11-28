@@ -370,7 +370,7 @@ def score(
     judge_model: str | None = typer.Option(
         None,
         "--judge-model",
-        help="Opt in to live scoring with an Inspect openai/model name.",
+        help="Opt in to live scoring with an Inspect provider/model name.",
     ),
     limit_samples: int | None = typer.Option(
         None,
@@ -394,7 +394,7 @@ def score(
         )
     except ValidationError as error:
         raise typer.BadParameter(
-            "Use an Inspect openai/model name.", param_hint="--judge-model"
+            "Use an Inspect provider/model name.", param_hint="--judge-model"
         ) from error
     try:
         summary = score_inspect_log(

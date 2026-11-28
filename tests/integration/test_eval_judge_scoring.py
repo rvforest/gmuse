@@ -54,6 +54,7 @@ def test_judge_saved_curated_comparison(
     def reply(inputs, tools, tool_choice, config):
         assert not tools and config.max_retries == 0
         assert config.timeout == 30 and config.max_tokens == 1000
+        assert config.temperature is None
         assert "candidate-alpha" not in inputs[1].text
         assert "candidate-beta" not in inputs[1].text
         payload = json.loads(inputs[1].text)
@@ -91,14 +92,15 @@ def test_judge_saved_curated_comparison(
         output.usage = ModelUsage(input_tokens=10, output_tokens=10, total_tokens=20)
         return output
 
-    model = get_model("mockllm/fixture-judge", custom_outputs=reply)
+    judge_name = "mockllm/fixtures/rubric-judge"
+    model = get_model(judge_name, custom_outputs=reply)
 
     def select_model(name: str):
-        assert name == "openai/fixture-judge"
+        assert name == judge_name
         return model
 
     monkeypatch.setattr(
-        "tools.evals.gmuse_evals.judge_provider.get_judge_model", select_model
+        "tools.evals.gmuse_evals.judge_provider.get_model", select_model
     )
     runner = CliRunner()
     destination = tmp_path / "judged.eval"
@@ -109,7 +111,7 @@ def test_judge_saved_curated_comparison(
         "--output",
         str(destination),
         "--judge-model",
-        "openai/fixture-judge",
+        judge_name,
     ]
     for cap, error in [
         ([], "positive --limit-samples"),
@@ -166,7 +168,7 @@ def test_judge_saved_curated_comparison(
     assert judge_hard_failed["effective_ratings"]["usability"] == "unusable"
     judged = records_by_message["chore: candidate response 4"]
     assert judged["effective_ratings"]["accuracy"] == 3
-    assert judged["judge_configuration"]["model"] == "openai/fixture-judge"
+    assert judged["judge_configuration"]["model"] == judge_name
     assert not list(tmp_path.rglob(".gmuse-evidence"))
     assert not list(tmp_path.rglob(".gmuse-judge-responses"))
 

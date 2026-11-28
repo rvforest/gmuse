@@ -369,10 +369,11 @@ uv run pytest tests/integration/test_eval_live_guardrails.py tests/integration/t
 
 ## Compare candidates with a rubric judge
 
-Live judging uses curated synthetic fixtures and an explicit `openai/model`
-chat judge. Set `OPENAI_API_KEY` for the judge. Use `--capture-judge-evidence`
-when generating candidates for judging. The flag saves synthetic diffs and
-effective context in the candidate log.
+Live judging uses curated synthetic fixtures and an explicit Inspect
+`provider/model` identifier. Configure the provider you choose for Inspect.
+The OpenAI example below uses `OPENAI_API_KEY`. Generate candidates with
+`--capture-judge-evidence` to save synthetic diffs and effective context in the
+candidate log.
 Put any hints and repository instructions in the curated assets. Runs using
 the flag reject runtime overrides for those fields.
 
@@ -393,10 +394,12 @@ uv run python -m tools.evals.gmuse_evals score \
   --judge-model openai/gpt-4.1 --limit-samples 8
 ```
 
-Scoring opens the candidate log and writes another native Inspect log. Each
-selected sample can make one judge request, with retries disabled. Hard-gate
-failures and samples without valid evidence skip the request. The scorer validates the rubric
-response and records provider and response failures as unscored outcomes.
+Scoring opens the candidate log and writes another native Inspect log. The cap
+bounds the scorer to one model generation call per eligible sample. Inspect
+retries are disabled, and provider SDKs may apply their own retry policies.
+Hard-gate failures and samples without valid evidence skip the judge. The
+scorer validates rubric responses and records provider and response failures
+as unscored outcomes.
 If judging is interrupted, rerun `score` against the same candidate log.
 
 The judged log contains the judge prompt and response. Keep it and the

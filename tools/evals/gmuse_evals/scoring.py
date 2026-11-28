@@ -246,8 +246,6 @@ async def score_with_judge(
                 max_retries=0,
                 timeout=configuration.timeout,
                 max_tokens=configuration.max_tokens,
-                temperature=configuration.temperature,
-                num_choices=1,
             ),
         )
     except Exception as error:

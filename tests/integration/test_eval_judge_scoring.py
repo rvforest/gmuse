@@ -121,12 +121,12 @@ def test_judge_saved_curated_comparison(
         assert not requests
         assert not destination.exists()
 
-    before_capture = run.logs[0].model_copy(deep=True)
-    del before_capture.eval.metadata["judge_evidence_captured"]
-    prior_source = tmp_path / "before-capture.eval"
-    write_eval_log(before_capture, prior_source)
+    without_capture = run.logs[0].model_copy(deep=True)
+    del without_capture.eval.metadata["judge_evidence_captured"]
+    uncaptured_source = tmp_path / "without-capture.eval"
+    write_eval_log(without_capture, uncaptured_source)
     refused = runner.invoke(
-        app, [*args[:2], str(prior_source), *args[3:], "--limit-samples", "8"]
+        app, [*args[:2], str(uncaptured_source), *args[3:], "--limit-samples", "8"]
     )
     assert refused.exit_code == 2
     assert "scored offline" in refused.output

@@ -1,4 +1,4 @@
-"""Use the locked OpenAI SDK through Inspect's public model extension API."""
+"""Resolve judge models through Inspect and support the locked OpenAI SDK."""
 
 from inspect_ai.model import (
     ChatMessage,
@@ -48,9 +48,7 @@ class OpenAIJudgeAPI(ModelAPI):
                 model=self.model_name,
                 messages=messages,
                 max_completion_tokens=config.max_tokens,
-                temperature=config.temperature,
                 timeout=config.timeout,
-                n=1,
             )
         choice = response.choices[0] if response.choices else None
         output = ModelOutput.from_content(
@@ -67,5 +65,7 @@ class OpenAIJudgeAPI(ModelAPI):
 
 
 def get_judge_model(configured_model: str) -> Model:
-    """Resolve the explicitly selected OpenAI model with the installed SDK."""
-    return get_model(f"gmuse-openai-judge/{configured_model.removeprefix('openai/')}")
+    """Resolve an Inspect model, adapting OpenAI to the SDK in gmuse's lock."""
+    if configured_model.startswith("openai/"):
+        configured_model = configured_model.replace("openai/", "gmuse-openai-judge/", 1)
+    return get_model(configured_model)

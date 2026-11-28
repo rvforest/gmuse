@@ -22,7 +22,7 @@ from .taxonomy import (
 JUDGE_PROMPT_VERSION = 1
 _Nonblank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _InspectModelName = Annotated[
-    str, StringConstraints(strip_whitespace=True, pattern=r"^openai/[^/\s]+$")
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[^/\s]+/\S+$")
 ]
 _SYSTEM_INSTRUCTIONS = (
     "Evaluate a commit message using the staged diff, constraints, context, rubric, "
@@ -38,10 +38,9 @@ _SYSTEM_INSTRUCTIONS = (
 
 
 class JudgeConfiguration(EvalModel):
-    """Record the explicit Inspect OpenAI model and bounded generation settings."""
+    """Record the selected Inspect model and bounded generation settings."""
 
     model: _InspectModelName
-    temperature: float = Field(default=0.0, ge=0, le=2)
     max_tokens: int = Field(default=1000, gt=0)
     timeout: int = Field(default=30, gt=0)
     prompt_version: Literal[1] = JUDGE_PROMPT_VERSION

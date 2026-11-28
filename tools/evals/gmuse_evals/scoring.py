@@ -192,7 +192,14 @@ async def score_with_judge(
     case: ResolvedCase | None,
     configuration: JudgeConfiguration,
 ) -> None:
-    """Judge an eligible sample once and add the validated result to its score."""
+    """Judge an eligible sample once and add the validated result to its score.
+
+    Args:
+        record: Deterministic score record to update in place.
+        sample: Saved candidate metadata, including the generated message and judge evidence.
+        case: Resolved assets for the candidate, or None if unavailable.
+        configuration: Judge model, timeout, and response token limit.
+    """
     from inspect_ai.model import (
         ChatMessageSystem,
         ChatMessageUser,

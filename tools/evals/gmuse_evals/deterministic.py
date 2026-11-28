@@ -16,6 +16,12 @@ def format_valid(
 ) -> str:
     """Return a stable message accepted by gmuse's production validator.
 
+    Args:
+        format_name: Supported commit message format.
+        case_id: Case identifier used to produce a stable response.
+        change_type: Fixture change category used to shape the message.
+        max_chars: Character limit, or None to omit the override.
+
     The policy is intentionally a check-mode plumbing signal, not a quality
     claim. It uses case identity so Inspect logs remain easy to correlate.
     """
@@ -60,7 +66,15 @@ def deterministic_response(
     max_chars: int | None = None,
     **_: object,
 ) -> str:
-    """Response-generator callback compatible with ``generate_message_attempt``."""
+    """Response-generator callback compatible with ``generate_message_attempt``.
+
+    Args:
+        format: Requested commit message format.
+        case_id: Case identifier used to produce a stable response.
+        change_type: Fixture change category used to shape the message.
+        max_chars: Character limit, or None to omit the override.
+        **_: Additional response-generator arguments, which are ignored.
+    """
     return format_valid(
         cast(DeterministicFormat, format),
         case_id=case_id,

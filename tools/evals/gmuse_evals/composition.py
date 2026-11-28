@@ -53,6 +53,9 @@ _FORMAT_ORDER = ("freeform", "conventional", "gitmoji")
 def resolved_history_depth(case: EvalCase) -> int:
     """Resolve an omitted case depth using gmuse's current default.
 
+    Args:
+        case: Case whose optional history depth should be resolved.
+
     Example:
         >>> resolved_history_depth(case) >= 0
         True
@@ -106,6 +109,9 @@ def _entry_sort_key(group_name: str, key: str) -> tuple[int, int | str]:
 
 def collect_suite_composition(cases: Sequence[ResolvedCase]) -> SuiteComposition:
     """Collect stable, human-readable case counts for a suite.
+
+    Args:
+        cases: Resolved cases to count across composition groups.
 
     Each case contributes once to every applicable entry. Multi-format cases
     therefore contribute to multiple format entries without inflating any one
@@ -230,6 +236,14 @@ def validate_composition_goals(
     strict: bool,
 ) -> tuple[list[CompositionGoalResult], list[ValidationIssue], list[ValidationIssue]]:
     """Evaluate required and advisory value-specific composition goals.
+
+    Args:
+        suite: Suite that declares the composition goals.
+        cases: Resolved cases to compare against those goals.
+        strict: Whether to report advisory shortfalls as validation errors.
+
+    Returns:
+        Goal results, validation errors, and advisory warnings.
 
     Example:
         >>> results, errors, warnings = validate_composition_goals(

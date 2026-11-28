@@ -85,20 +85,33 @@ def locate_log_dir(
 def resolve_log_dir(
     log_dir: Path | str | None = None, *, explicit: bool = False
 ) -> Path:
-    """Create the validated local Inspect log directory for execution."""
+    """Create the validated local Inspect log directory for execution.
+
+    Args:
+        log_dir: Requested log path, or None to use the default.
+        explicit: Whether the caller explicitly supplied a log path.
+    """
     path = locate_log_dir(log_dir, explicit=explicit)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def independent_run_id(suite_id: str, mode: str) -> str:
-    """Return a collision-resistant identity independent of previous runs."""
+    """Return a collision-resistant identity independent of previous runs.
+
+    Args:
+        suite_id: Identifier of the suite being run.
+        mode: Execution mode to include in the ID.
+    """
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"{timestamp}-{suite_id}-{mode}-{uuid.uuid4().hex[:8]}"
 
 
 def public_generation_defaults(defaults: Mapping[str, object]) -> dict[str, object]:
     """Keep generation settings that can appear in ordinary Inspect logs.
+
+    Args:
+        defaults: Effective settings before filtering private context.
 
     Example:
         >>> public_generation_defaults({"max_chars": 80, "hint": "local context"})
@@ -124,7 +137,20 @@ def build_run_metadata(
     fixture_schema_version: str = "1.0",
     deterministic_output_policy: str | None = None,
 ) -> dict[str, object]:
-    """Build required run-level Inspect metadata without prompt text."""
+    """Build required run-level Inspect metadata without prompt text.
+
+    Args:
+        execution_mode: Mode used to generate candidates.
+        suite_id: Identifier of the selected suite.
+        suite_version: Revision of the selected suite.
+        selected_case_ids: Case IDs included in the run.
+        prompt_version: Version of the generation prompt.
+        selected_model_ids: Models selected for generation.
+        effective_generation_defaults: Settings to filter before recording in the log.
+        guardrails: Effective limits recorded for the run.
+        fixture_schema_version: Schema version of the fixture assets.
+        deterministic_output_policy: Local response policy, if used in check mode.
+    """
     return {
         "gmuse_eval_schema_version": EVAL_SCHEMA_VERSION,
         "run_id": independent_run_id(suite_id, execution_mode),
@@ -163,7 +189,26 @@ def build_sample_metadata(
     timing: dict[str, object] | None = None,
     generated_message: str | None = None,
 ) -> dict[str, object]:
-    """Build complete sample metadata while excluding raw prompts."""
+    """Build complete sample metadata while excluding raw prompts.
+
+    Args:
+        entry_id: Unique ID of the case, format, and model entry.
+        case_id: ID of the evaluated case.
+        candidate_kind: Whether the response came from a live model or a check.
+        prompt: Digest and size metadata for the rendered generation prompt.
+        case_revision: Revision of the case asset.
+        fixture_id: ID of the fixture used to reconstruct the repository.
+        fixture_revision: Revision of the fixture asset.
+        fixture_digest: Expected staged-diff digest declared by the fixture.
+        rubric_id: ID of the rubric associated with the case.
+        rubric_version: Revision of the rubric asset.
+        generation: Effective candidate settings before filtering private context.
+        staged_diff_digest: Observed digest of the reconstructed staged diff.
+        validation: Production validation outcome for the candidate.
+        operational_error: Classified error details, if execution failed.
+        timing: Recorded durations for candidate execution.
+        generated_message: Candidate commit message, if generation returned one.
+    """
     prompt_data: dict[str, object] = {}
     if prompt is not None:
         prompt_data = {
@@ -228,7 +273,13 @@ def summarize_results(
     planned_entries: int,
     log_locations: tuple[str, ...] = (),
 ) -> RunSummary:
-    """Aggregate result metadata without scoring message quality."""
+    """Aggregate result metadata without scoring message quality.
+
+    Args:
+        results: Metadata records from completed entries.
+        planned_entries: Number of entries in the run plan.
+        log_locations: Paths to the Inspect logs written by the run.
+    """
     passed = 0
     failed = 0
     operational = 0
@@ -252,7 +303,11 @@ def summarize_results(
 
 
 def json_metadata(metadata: dict[str, object]) -> str:
-    """Serialize metadata deterministically for diagnostics and tests."""
+    """Serialize metadata deterministically for diagnostics and tests.
+
+    Args:
+        metadata: Values to encode with stable key ordering.
+    """
     return json.dumps(metadata, sort_keys=True, separators=(",", ":"), default=str)
 
 

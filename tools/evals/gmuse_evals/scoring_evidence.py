@@ -29,7 +29,16 @@ class JudgeEvidence(EvalModel):
 def capture_evidence(
     staged_diff: str, context: GenerationContext, user_hint: str | None
 ) -> JudgeEvidence:
-    """Capture the canonical diff and the context used by the production prompt."""
+    """Capture the canonical diff and the context used by the production prompt.
+
+    Args:
+        staged_diff: Exact staged diff before generation truncation.
+        context: Effective repository context used by candidate generation.
+        user_hint: Hint used by candidate generation, if supplied.
+
+    Returns:
+        Evidence for rubric judging a saved candidate.
+    """
     history = (
         [commit.message for commit in context.history.commits[:PROMPT_HISTORY_LIMIT]]
         if context.history

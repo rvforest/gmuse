@@ -15,7 +15,17 @@ from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
     ("options", "message"),
     [
         (["--limit-samples", "5"], "--model is required"),
-        (["--model", "test/model"], "--limit-samples is required"),
+        (
+            [
+                "--model",
+                "test/first",
+                "--model",
+                "test/second",
+                "--model",
+                "test/third",
+            ],
+            "exceed --limit-samples 10",
+        ),
         (["--model", "test/model", "--limit-samples", "1"], "exceed --limit-samples"),
         (
             ["--model", "test/model", "--limit-samples", "5", "--suite", "missing"],
@@ -62,8 +72,6 @@ def test_live_runs_append_independent_logs_to_the_same_directory(
         "conventional",
         "--model",
         "test/model",
-        "--limit-samples",
-        "2",
         "--log-dir",
         str(tmp_path),
     ]
@@ -76,7 +84,7 @@ def test_live_runs_append_independent_logs_to_the_same_directory(
     logs = [read_eval_log(path) for path in tmp_path.glob("*.eval")]
     assert len(logs) == 2
     assert len({log.metadata["run_id"] for log in logs}) == 2
-    assert all(log.metadata["max_samples"] == 2 for log in logs)
+    assert all(log.metadata["max_samples"] == 10 for log in logs)
     assert requests == 4
 
 

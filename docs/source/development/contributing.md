@@ -334,11 +334,11 @@ This workflow records objective checks and hard failure evidence.
 
 ## Generate live candidates
 
-Select a model and a positive sample cap when opting into live generation.
+Select a model when opting into live generation. The sample cap defaults to 10.
 
 ```bash
 uv run python -m tools.evals.gmuse_evals run \
-  --mode live --suite smoke --model gpt-4.1-mini --limit-samples 5
+  --mode live --suite smoke --model gpt-4.1-mini
 ```
 
 A sample is one case, format, and model. Selections above the cap fail before
@@ -367,14 +367,16 @@ the same format, then scores the saved candidates with a single judge.
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite core --format conventional \
   --model gpt-4.1-mini --model gpt-4.1-nano \
-  --limit-samples 8 \
   --log-dir .gmuse-evals/compare/candidates
 
 uv run python -m tools.evals.gmuse_evals score \
   --log ".gmuse-evals/compare/candidates/<candidate-log>.eval" \
   --output .gmuse-evals/compare/judged.eval \
-  --judge-model openai/gpt-4.1 --limit-samples 8
+  --judge-model openai/gpt-4.1
 ```
+
+Live judging defaults to a cap of 10 samples. Use `--limit-samples` to
+change the cap for live generation or judging.
 
 Scoring opens the candidate log and writes another native Inspect log. The cap
 bounds the scorer to one LiteLLM call per eligible sample, with Inspect and

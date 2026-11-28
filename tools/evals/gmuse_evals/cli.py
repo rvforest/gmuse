@@ -18,6 +18,8 @@ from .models import SuiteComposition, ValidationIssue
 from .run_plan import RunPlanError, build_run_plan
 from .validate import validate_suite
 
+DEFAULT_LIVE_SAMPLE_LIMIT = 10
+
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
@@ -190,7 +192,7 @@ def run(
         None,
         "--limit-samples",
         min=1,
-        help="Maximum selected samples, required in live mode.",
+        help=f"Maximum selected samples (live default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
     ),
     log_dir: Path | None = typer.Option(None, "--log-dir"),
     preserve_debug: bool = typer.Option(False, "--preserve-debug"),
@@ -229,6 +231,8 @@ def run(
         }.items()
         if value is not None
     }
+    if mode == "live" and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
     try:
         validated = validate_suite(
             evals_dir,
@@ -305,7 +309,7 @@ def score(
         None,
         "--limit-samples",
         min=1,
-        help="Maximum number of samples for live judging.",
+        help=f"Maximum samples for live judging (default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
     ),
 ) -> None:
     """Score saved candidates offline or with an explicitly selected judge.
@@ -325,6 +329,8 @@ def score(
         raise typer.BadParameter(
             "Choose a LiteLLM model name.", param_hint="--judge-model"
         ) from error
+    if judge is not None and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
     try:
         summary = score_inspect_log(
             log, output, evals_dir=evals_dir, judge=judge, max_samples=limit_samples

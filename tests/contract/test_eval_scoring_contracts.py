@@ -11,7 +11,7 @@ from tools.evals.gmuse_evals.inspect_scorers import (
     InspectScoringError,
     score_inspect_log,
 )
-from tools.evals.gmuse_evals.run_plan import Guardrails, build_run_plan
+from tools.evals.gmuse_evals.run_plan import build_run_plan
 from tools.evals.gmuse_evals.validate import validate_suite
 
 ASSETS = Path(__file__).resolve().parents[2] / "evals"
@@ -28,7 +28,8 @@ def candidate_log(tmp_path_factory: pytest.TempPathFactory) -> Path:
     plan = build_run_plan(
         validate_suite(ASSETS, "smoke"),
         mode="check",
-        guardrails=Guardrails(max_samples=2),
+        formats=("conventional",),
+        max_samples=2,
     )
     call_count = 0
 

@@ -332,40 +332,23 @@ Open the `gmuse_deterministic` score metadata for each sample to see its checks,
 hard gates, or unscored reason. Hard failures set usability to `unusable`.
 This workflow records objective checks and hard failure evidence.
 
-Live runs require explicit model selection, a positive sample cap covering the
-entire selected matrix. Preview the work before making provider calls with
-`--plan`:
+## Generate live candidates
+
+Select a model and a positive sample cap when opting into live generation.
 
 ```bash
 uv run python -m tools.evals.gmuse_evals run \
-  --mode live --suite smoke --model gpt-4.1-mini \
-  --limit-samples 5 --plan
+  --mode live --suite smoke --model gpt-4.1-mini --limit-samples 5
 ```
 
-The preflight displays the suite revision, selected cases and models, planned
-entries, sample cap, privacy-safe effective settings for each entry, and log
-destination. `--plan` makes no provider calls and creates no live logs or
-results. For an actual run, omit `--plan`; the CLI displays the same plan before
-asking for confirmation. Both stdin and stdout must be TTYs for the prompt, or
-pass `--yes` for a non-interactive run.
+A sample is one case, format, and model. Selections above the cap fail before
+generation. The runner executes samples serially and uses `--max-tokens` as
+the per-response limit. Inspect writes a separate log for each run, so the
+same `--log-dir` can hold multiple runs. Rerunning starts a fresh candidate
+run.
 
-Execution is serial. Token, cost, and wall-clock run limits are rejected because
-Inspect cannot enforce them on gmuse's direct provider calls. Use
-`--limit-samples` to bound attempts and `--max-tokens` to cap each response;
-these do not promise a dollar budget. A sample cap smaller than the selected
-matrix fails before provider calls. Inspect's native retry cannot reconstruct
-gmuse's ephemeral task closure or verify staged-diff and rendered-prompt
-hashes, so safe reuse is deferred; an interrupted bounded run may generate
-completed entries again.
-
-Live execution is not wired into the default GitHub workflows. The optional
-local convenience command `uv run nox -s evals-check` runs only the offline
-smoke check with a temporary Inspect log directory. The mocked live preflight
-and confirmation scenarios can be run without credentials:
-
-```bash
-uv run pytest tests/integration/test_eval_live_guardrails.py tests/integration/test_eval_runner_live.py
-```
+The local `uv run nox -s evals-check` session runs the offline smoke suite.
+The live-run integration tests use mocked provider responses.
 
 ## Compare candidates with a rubric judge
 
@@ -384,7 +367,7 @@ the same format, then scores the saved candidates with a single judge.
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite core --format conventional \
   --model gpt-4.1-mini --model gpt-4.1-nano \
-  --limit-samples 8 --capture-judge-evidence --yes \
+  --limit-samples 8 --capture-judge-evidence \
   --log-dir .gmuse-evals/compare/candidates
 
 uv run python -m tools.evals.gmuse_evals score \

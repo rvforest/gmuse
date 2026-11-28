@@ -5,7 +5,7 @@ import signal
 from inspect_ai.log import read_eval_log
 
 from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
-from tools.evals.gmuse_evals.run_plan import Guardrails, build_run_plan
+from tools.evals.gmuse_evals.run_plan import build_run_plan
 from tools.evals.gmuse_evals.validate import validate_suite
 
 
@@ -37,7 +37,8 @@ def test_live_sample_cap_bounds_actual_production_attempts(tmp_path) -> None:
         validate_suite("evals", "smoke"),
         mode="live",
         models=("test/model",),
-        guardrails=Guardrails(max_samples=2),
+        formats=("conventional",),
+        max_samples=2,
     )
     execution = run_inspect_plan(
         plan, log_dir=tmp_path / "inspect", response_generator=response
@@ -64,7 +65,8 @@ def test_interrupted_live_run_preserves_completed_sample(tmp_path) -> None:
         validate_suite("evals", "smoke"),
         mode="live",
         models=("test/model",),
-        guardrails=Guardrails(max_samples=2),
+        formats=("conventional",),
+        max_samples=2,
     )
     log_dir = tmp_path / "inspect"
     run_inspect_plan(plan, log_dir=log_dir, response_generator=response)

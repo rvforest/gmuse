@@ -100,31 +100,12 @@ Acceptance focus:
 - Deterministic checks classify format and `max_chars` failures consistently
   with gmuse validation.
 
-### 3. Live Run Guardrails
+### 3. Bounded Candidate Runs
 
-Formal spec: `specs/011-eval-live-budgeting-resume/`
-
-Goal: Make live maintainer eval runs explicit and bounded against runaway spend.
-
-Includes:
-
-- Run plan display before calls.
-- Interactive confirmation.
-- Non-interactive `--yes` mode that still requires guardrails.
-- Inspect/gmuse sample, token, cost, time, or concurrency limits.
-- Local Inspect logs.
-- Optional Inspect-backed rerun/resume behavior when simple and safe.
-
-Does not include:
-
-- Default CI automation.
-- Automatic retries or repair loops.
-
-Acceptance focus:
-
-- `--plan` never makes calls.
-- Missing or exceeded guardrails fail before calls.
-- Interrupted runs preserve readable Inspect logs.
+- Require an explicit model and positive sample cap for live generation.
+- Apply the cap to the full case, format, and model selection before work begins.
+- Run the production generation path serially and store each run in an Inspect log.
+- Repeat an interrupted run with the same inputs when fresh candidates are needed.
 
 ### 4. Judge And Scoring
 
@@ -140,34 +121,14 @@ deterministic checks and optionally judge curated synthetic evidence in Inspect.
 - Use the core synthetic suite to compare configurations on the same inputs and
   review close judgments by hand.
 
-### 5. Safety Comparison
+### 5. Compare Results
 
-Formal spec: `specs/draft/013-eval-baselines-comparison/`
+Compare configurations on matched cases and formats using the same judge and
+rubric. Inspect shows the hard failures, named quality ratings, and unscored
+samples in the scored logs. Review close judgments before choosing a configuration.
 
-Goal: Compare a candidate Inspect eval log against a reference Inspect eval log
-to determine whether an intended improvement introduced hard failures.
-
-Includes:
-
-- Reference-log versus candidate-log comparison.
-- Strict safety gate.
-- Pairwise case reporting.
-- Deterministic validation deltas.
-- New hard failure reporting.
-- Judge score and category deltas as evidence, not v1 gate criteria.
-- Warnings when suite, case, model, config, prompt version, judge version, or
-  schema versions differ.
-
-Does not include:
-
-- Named baseline promotion and custom baseline artifacts in v1.
-- Threshold-based subjective score gates.
-- Public recommendation pages.
-
-Acceptance focus:
-
-- New hard failures fail the strict safety gate.
-- Score-only movement is reported without failing the v1 gate.
+The [comparison draft](../../../specs/draft/013-eval-baselines-comparison/spec.md)
+records a deferred design for automated regression comparisons.
 
 ### 6. Fixture Importer
 

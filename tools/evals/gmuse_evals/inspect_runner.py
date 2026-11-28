@@ -9,7 +9,7 @@ from typing import Any
 from gmuse.commit import ResponseGenerator
 
 from .execution import CaseExecutionResult, execute_entry
-from .logs import build_run_metadata, resolve_log_dir
+from .logs import DEFAULT_INSPECT_LOG_DIR, build_run_metadata
 from .run_plan import RunPlan
 from .scoring_evidence import JUDGE_EVIDENCE_KEY, capture_evidence
 
@@ -134,7 +134,7 @@ def build_task(
         selected_model_ids=plan.models,
         prompt_version="1.0.0",
         effective_generation_defaults=plan.overrides,
-        guardrails=dict(plan.guardrails.as_dict()),
+        max_samples=plan.max_samples,
         deterministic_output_policy=(
             "format_valid_v1" if plan.mode == "check" else None
         ),
@@ -171,7 +171,6 @@ def run_inspect_plan(
         plan: Selected entries and run metadata. Live entries make provider
             calls unless a response generator is supplied.
         log_dir: Inspect log destination, defaulting to ``.gmuse-evals/inspect``.
-            An explicit destination must not contain existing ``.eval`` files.
         preserve_debug: Preserve repository copies and raw prompt files under
             the enclosing ``.gmuse-evals/debug`` directory, or ``debug`` beside
             a custom log directory. These artifacts outlive temporary fixtures.
@@ -183,14 +182,17 @@ def run_inspect_plan(
         Entry failures remain in the results so later entries can execute.
 
     Raises:
-        LogLocationError: If the explicit destination contains Inspect logs.
         OSError: If the log directory cannot be created.
         ImportError: If the optional Inspect dependency is unavailable.
     """
     from inspect_ai import eval as inspect_eval
 
-    explicit = log_dir is not None
-    resolved_log_dir = resolve_log_dir(log_dir, explicit=explicit)
+    resolved_log_dir = (
+        (Path(log_dir) if log_dir is not None else DEFAULT_INSPECT_LOG_DIR)
+        .expanduser()
+        .resolve()
+    )
+    resolved_log_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, object]] = []
     task = build_task(
         plan,

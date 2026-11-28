@@ -4,8 +4,7 @@
 **Created**: 2026-06-11
 **Status**: Draft
 
-**Draft Note**: This specification describes proposed maintainer-only eval
-tooling. It does not describe current gmuse behavior.
+**Draft Note**: Automated regression comparison is deferred. Use the [maintainer guide](../../../docs/source/development/contributing.md#compare-candidates-with-a-rubric-judge) for matched comparisons in Inspect.
 
 **Framework Alignment Update (2026-06-14)**: Replace first-class baseline
 promotion and custom baseline artifacts with comparison between two local

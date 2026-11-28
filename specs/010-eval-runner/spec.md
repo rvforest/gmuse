@@ -4,8 +4,7 @@
 **Created**: 2026-06-11
 **Status**: Draft
 
-**Draft Note**: This specification describes proposed maintainer-only eval
-tooling. It does not describe current gmuse behavior.
+**Draft Note**: This is the original runner design. The [runner contract](contracts/runner-cli.md) describes the current command.
 
 **Input**: User description: "Production-path eval runner only, depending on fixtures/suites from spec 009. Use a local eval framework where it simplifies execution/logging. Do not include custom judge scoring, custom resume budgeting, baseline promotion, importer, or public benchmark recommendations except as out of scope/dependencies."
 

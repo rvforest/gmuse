@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from tools.evals.gmuse_evals.cli import app
 from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
 from tools.evals.gmuse_evals.inspect_scorers import JUDGE_SCORER_NAME
-from tools.evals.gmuse_evals.run_plan import Guardrails, RunPlanError, build_run_plan
+from tools.evals.gmuse_evals.run_plan import RunPlanError, build_run_plan
 from tools.evals.gmuse_evals.validate import validate_suite
 
 
@@ -25,7 +25,7 @@ def test_judge_saved_curated_comparison(
         mode="live",
         models=("openai/candidate-alpha", "openai/candidate-beta"),
         formats=("conventional",),
-        guardrails=Guardrails(max_samples=8),
+        max_samples=8,
         capture_judge_evidence=True,
     )
     assert len(plan.entries) == 8

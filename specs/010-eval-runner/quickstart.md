@@ -24,15 +24,14 @@ uv run python -m tools.evals.gmuse_evals run --mode check --suite smoke
 
 Expected:
 
-- selected case IDs, formats, and sample count are printed;
+- the selected sample count is printed;
 - temporary repositories are reconstructed;
 - gmuse uses the production git/context/prompt/validation path;
 - deterministic local output replaces only the provider response;
 - Inspect logs are written with gmuse run/sample metadata;
 - provider call count is zero.
 
-Check logs are runner-integration evidence. They are not candidate model quality
-evidence and are skipped by judge scoring by default.
+Check logs exercise the runner with deterministic responses.
 
 ## 3. Run live candidate generation with guardrails
 
@@ -41,15 +40,13 @@ uv run python -m tools.evals.gmuse_evals run \
   --mode live \
   --suite smoke \
   --model gpt-4.1-mini \
-  --limit-samples 5 \
-  --yes
+  --limit-samples 5
 ```
 
 Expected:
 
 - the suite validates before provider calls;
-- planned samples and configured limits are displayed;
-- live execution starts only after confirmation or `--yes`;
+- the selected sample count is printed and the cap is enforced before generation;
 - each fixture is applied to an isolated temporary git repository;
 - fixture changes are staged and verified;
 - gmuse uses normal production generation and validation behavior;
@@ -57,17 +54,15 @@ Expected:
   entry.
 
 Multiple live models are allowed, and `--limit-samples` applies to the full
-selected case/model/config matrix. Add `--show-config` in either mode to print
-the effective settings for each entry.
+selected case, format, and model matrix. Inspect records the effective settings for each entry.
 
 Use the same model identifiers as `gmuse msg`. For example, pass
 `--model openrouter/openai/gpt-4.1-mini` to route this model through OpenRouter
 using your OpenRouter credential.
 
 The smoke suite has five entries per model. A live sample cap smaller than the
-selected matrix fails before provider calls. Execution is serial; token, cost,
-and time run limits are unsupported and rejected. Inspect cannot account for
-gmuse's direct provider calls. `--max-tokens` still caps each production response.
+selected matrix fails before provider calls. Execution is serial. Use
+`--max-tokens` to cap each production response.
 
 ## 4. Choose an explicit log directory when needed
 
@@ -77,15 +72,13 @@ uv run python -m tools.evals.gmuse_evals run \
   --suite smoke \
   --model gpt-4.1-mini \
   --limit-samples 5 \
-  --log-dir .gmuse-evals/inspect/smoke-gpt-4.1-mini \
-  --yes
+  --log-dir .gmuse-evals/inspect/smoke-gpt-4.1-mini
 ```
 
 Expected:
 
 - missing log directories are created;
-- conflicting run identities fail before execution;
-- live runs do not infer state from prior check runs.
+- Inspect writes a separate log for each run.
 
 ## 5. Inspect result logs
 
@@ -115,9 +108,7 @@ and about assets outside the checkout. These runs can still proceed, but you
 may need to retain the local inputs to reproduce them. A live rerun can return
 a different message even with identical inputs.
 
-Rubric digests, scoring-profile identity, and an assessment-evidence reference
-are not recorded yet; they are deferred to judge/scoring (spec 012) and
-Inspect-log comparison (spec 013).
+Use the [scoring quickstart](../draft/012-eval-judge-scoring/quickstart.md) to score candidates.
 
 ## 6. Troubleshoot a failing case
 

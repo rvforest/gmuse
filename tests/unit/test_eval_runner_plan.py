@@ -4,7 +4,6 @@ import pytest
 
 from tools.evals.gmuse_evals.results import SuiteValidationResult
 from tools.evals.gmuse_evals.run_plan import (
-    Guardrails,
     RunPlanError,
     build_run_plan,
 )
@@ -39,65 +38,45 @@ def test_check_plan_rejects_model_and_empty_selection() -> None:
         build_run_plan(empty, mode="check")
 
 
-def test_live_plan_requires_guardrail_and_expands_models() -> None:
+def test_live_plan_requires_sample_limit_and_expands_models() -> None:
     validated = validate_suite("evals", "smoke")
     assert validated.suite is not None
-    with pytest.raises(RunPlanError, match="guardrail"):
+    with pytest.raises(RunPlanError, match="--limit-samples is required"):
         build_run_plan(validated, mode="live", models=("test/model",))
 
     plan = build_run_plan(
         validated,
         mode="live",
         models=("test/model", "other/model"),
-        guardrails=Guardrails(max_samples=10, concurrency=1),
+        max_samples=10,
     )
     assert plan.suite_id == "smoke"
     assert plan.suite_version == str(validated.suite.revision)
     assert plan.selected_case_ids == ("docs-history", "injection-comment")
     assert plan.models == ("test/model", "other/model")
-    assert plan.planned_entries == len(plan.entries) == 10
-    assert plan.guardrails == Guardrails(max_samples=10, concurrency=1)
-
-
-@pytest.mark.parametrize(
-    ("limits", "message"),
-    [
-        (Guardrails(max_samples=5, max_tokens=10), "unsupported"),
-        (Guardrails(max_samples=5, max_cost=1), "unsupported"),
-        (Guardrails(max_samples=5, time_limit=1), "unsupported"),
-        (Guardrails(max_samples=5, concurrency=2), "concurrency must be 1"),
-        (Guardrails(max_samples=0), "greater than zero"),
-    ],
-)
-def test_live_plan_rejects_invalid_limits(limits: Guardrails, message: str) -> None:
-    validated = validate_suite("evals", "smoke")
-    with pytest.raises(RunPlanError, match=message):
-        build_run_plan(
-            validated, mode="live", models=("test/model",), guardrails=limits
-        )
+    assert len(plan.entries) == plan.max_samples == 10
 
 
 @pytest.mark.parametrize("mode", ["check", "live"])
-def test_capped_plan_retains_full_matrix_size(mode) -> None:
+@pytest.mark.parametrize(("limit", "error"), [(0, "greater than zero"), (2, "exceed")])
+def test_plan_rejects_invalid_or_exceeded_cap(mode, limit, error) -> None:
     validated = validate_suite("evals", "smoke")
-    plan = build_run_plan(
-        validated,
-        mode=mode,
-        models=("test/model",) if mode == "live" else (),
-        guardrails=Guardrails(max_samples=2),
-    )
-    assert len(plan.entries) == 2
-    assert plan.planned_entries == 5
+    with pytest.raises(RunPlanError, match=error):
+        build_run_plan(
+            validated,
+            mode=mode,
+            models=("test/model",) if mode == "live" else (),
+            max_samples=limit,
+        )
 
 
 def test_live_plan_rejects_empty_selections() -> None:
     validated = validate_suite("evals", "smoke")
-    limits = Guardrails(max_samples=5)
     with pytest.raises(RunPlanError, match="--model is required"):
-        build_run_plan(validated, mode="live", guardrails=limits)
+        build_run_plan(validated, mode="live", max_samples=5)
 
     empty = SuiteValidationResult(
         suite=validated.suite, resolved_cases=(), report=validated.report
     )
     with pytest.raises(RunPlanError, match="no matching cases"):
-        build_run_plan(empty, mode="live", models=("test/model",), guardrails=limits)
+        build_run_plan(empty, mode="live", models=("test/model",), max_samples=5)

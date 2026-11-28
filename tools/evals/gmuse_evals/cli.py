@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -14,9 +13,9 @@ from .inspect_runner import run_inspect_plan
 from .inspect_scorers import InspectScoringError, score_inspect_log
 from .judge import JudgeConfiguration
 from .load import EvalLoadError
-from .logs import LogLocationError, locate_log_dir, summarize_results
+from .logs import summarize_results
 from .models import SuiteComposition, ValidationIssue
-from .run_plan import Guardrails, RunPlanError, build_run_plan
+from .run_plan import RunPlanError, build_run_plan
 from .validate import validate_suite
 
 app = typer.Typer(
@@ -187,23 +186,13 @@ def run(
     max_chars: int | None = typer.Option(None, "--max-chars"),
     temperature: float | None = typer.Option(None, "--temperature"),
     max_tokens: int | None = typer.Option(None, "--max-tokens"),
-    limit_samples: int | None = typer.Option(None, "--limit-samples"),
-    limit_tokens: int | None = typer.Option(None, "--limit-tokens"),
-    limit_cost: float | None = typer.Option(None, "--limit-cost"),
-    limit_time: int | None = typer.Option(None, "--limit-time"),
-    concurrency: int | None = typer.Option(None, "--concurrency"),
+    limit_samples: int | None = typer.Option(
+        None,
+        "--limit-samples",
+        min=1,
+        help="Maximum selected samples, required in live mode.",
+    ),
     log_dir: Path | None = typer.Option(None, "--log-dir"),
-    plan_only: bool = typer.Option(
-        False,
-        "--plan",
-        help="Preview a live run without calling providers or writing logs.",
-    ),
-    yes: bool = typer.Option(False, "--yes", help="Confirm the displayed live plan."),
-    show_config: bool = typer.Option(
-        False,
-        "--show-config",
-        help="Show effective settings in check mode; live always shows them.",
-    ),
     preserve_debug: bool = typer.Option(False, "--preserve-debug"),
     strict_composition: bool = typer.Option(False, "--strict-composition"),
     capture_judge_evidence: bool = typer.Option(
@@ -215,16 +204,13 @@ def run(
     """Run a validated suite through the production-path Inspect runner.
 
     Raises:
-        typer.Exit: If preflight or execution fails, or the maintainer declines.
+        typer.Exit: If validation or execution fails.
 
     Example:
         Run ``python -m tools.evals.gmuse_evals run --mode check --suite smoke``.
     """
     if mode not in {"check", "live"}:
         typer.echo("Error: --mode must be one of: check, live.")
-        raise typer.Exit(code=2)
-    if plan_only and mode != "live":
-        typer.echo("Error: --plan is only valid with --mode live.")
         raise typer.Exit(code=2)
     if repository_instructions is not None:
         try:
@@ -248,13 +234,6 @@ def run(
         }.items()
         if value is not None
     }
-    guardrails = Guardrails(
-        max_samples=limit_samples,
-        max_tokens=limit_tokens,
-        max_cost=limit_cost,
-        time_limit=limit_time,
-        concurrency=concurrency,
-    )
     try:
         validated = validate_suite(
             evals_dir,
@@ -267,74 +246,25 @@ def run(
             models=tuple(model),
             formats=(format,) if format else (),
             overrides=overrides,
-            guardrails=guardrails,
+            max_samples=limit_samples,
             capture_judge_evidence=capture_judge_evidence,
         )
     except (EvalLoadError, RunPlanError) as error:
         typer.echo(f"Error: {error}")
         raise typer.Exit(code=2) from error
 
-    if (
-        mode == "live"
-        and limit_samples is not None
-        and plan.planned_entries > limit_samples
-    ):
-        typer.echo(
-            f"Error: planned samples {plan.planned_entries} exceed --limit-samples {limit_samples}."
-        )
-        typer.echo("No provider calls were made.")
-        raise typer.Exit(code=2)
-
-    live_log_dir = None
-    if mode == "live":
-        try:
-            live_log_dir = locate_log_dir(log_dir, explicit=log_dir is not None)
-        except (LogLocationError, OSError, RuntimeError) as error:
-            typer.echo(f"Error: {error}")
-            raise typer.Exit(code=2) from error
-
     _warn_on_unpinned_inputs(evals_dir)
     typer.echo(f"Run mode: {mode}")
     typer.echo(f"Suite: {plan.suite_id}")
-    if mode == "live":
-        typer.echo(f"Suite revision: {plan.suite_version}")
-        typer.echo(f"Cases: {len(plan.selected_case_ids)}")
-    typer.echo(f"Planned entries: {plan.planned_entries}")
-    typer.echo(f"Selected cases: {', '.join(plan.selected_case_ids)}")
+    typer.echo(f"Selected entries: {len(plan.entries)}")
     if plan.capture_judge_evidence:
         typer.echo(
             "Judge evidence: synthetic diffs and context will be saved in the log"
         )
-    formats = dict.fromkeys(entry.generation.format for entry in plan.entries)
-    typer.echo(f"Formats: {', '.join(formats)}")
     if plan.models:
         typer.echo(f"Models: {', '.join(plan.models)}")
-    if plan.guardrails.max_samples is not None:
-        typer.echo(f"Sample limit: {plan.guardrails.max_samples}")
-    if live_log_dir is not None:
-        typer.echo("Concurrency: 1")
-        typer.echo(f"Inspect log directory: {live_log_dir}")
-        confirmation = "plan_only" if plan_only else "--yes" if yes else "interactive"
-        typer.echo(f"Confirmation: {confirmation}")
-    if show_config or mode == "live":
-        for entry in plan.entries:
-            typer.echo(f"Entry {entry.entry_id}: {entry.generation.as_dict()}")
-    if plan_only:
+    else:
         typer.echo("Provider calls: 0")
-        return
-    if mode == "check":
-        typer.echo("Candidate kind: deterministic_check")
-        typer.echo("Provider calls: 0")
-    if mode == "live" and not yes:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            typer.echo(
-                "Error: non-interactive live runs require --yes. "
-                "Review the run with --plan before confirming."
-            )
-            raise typer.Exit(code=2)
-        if not typer.confirm("Proceed with live provider calls?", default=False):
-            typer.echo("Live eval cancelled. No provider calls were made.")
-            raise typer.Exit(code=0)
 
     try:
         execution = run_inspect_plan(
@@ -350,7 +280,7 @@ def run(
     ) or (str(execution.log_dir),)
     summary = summarize_results(
         list(execution.results),
-        planned_entries=plan.planned_entries,
+        planned_entries=len(plan.entries),
         log_locations=locations,
     )
     typer.echo(f"Inspect log: {', '.join(locations)}")

@@ -4,7 +4,8 @@
 
 **Created**: 2026-06-11
 
-**Status**: Implemented. Optional Inspect-backed reuse is deferred.
+**Status**: Historical. The
+[current runner contract](../010-eval-runner/contracts/runner-cli.md) defines live execution.
 
 **Framework Alignment Update (2026-06-14)**: This feature is narrowed from a
 custom provider-call budgeting and JSONL resume subsystem to live-run guardrails

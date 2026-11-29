@@ -10,7 +10,6 @@ from inspect_ai.model import (
     Model,
     ModelAPI,
     ModelOutput,
-    ModelUsage,
     StopReason,
     get_model,
     modelapi,
@@ -20,7 +19,9 @@ from litellm import ModelResponse, acompletion
 
 from gmuse.credentials import infer_provider_from_model, resolve_provider_credential
 from gmuse.exceptions import CredentialLookupTimeout
+from gmuse.llm import completion_usage
 
+from .inspect_usage import to_inspect_usage
 
 _STOP_REASONS: dict[str, StopReason] = {
     "stop": "stop",
@@ -92,13 +93,8 @@ class LiteLLMJudgeAPI(ModelAPI):
                 choice.finish_reason if choice else "", "unknown"
             ),
         )
-        usage = response.get("usage")
-        if usage is not None:
-            output.usage = ModelUsage(
-                input_tokens=usage.prompt_tokens,
-                output_tokens=usage.completion_tokens,
-                total_tokens=usage.total_tokens,
-            )
+        if (usage := completion_usage(response)) is not None:
+            output.usage = to_inspect_usage(usage)
         return output
 
 

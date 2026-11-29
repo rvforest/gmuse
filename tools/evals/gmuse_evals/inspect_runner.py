@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Any
 
 from gmuse.commit import ResponseGenerator
 
@@ -12,6 +13,9 @@ from .execution import CaseExecutionResult, execute_entry
 from .logs import DEFAULT_INSPECT_LOG_DIR, build_run_metadata
 from .run_plan import RunPlan
 from .scoring_evidence import JUDGE_EVIDENCE_KEY, capture_evidence
+
+if TYPE_CHECKING:
+    from inspect_ai.log import EvalLog
 
 
 def _debug_directory(log_dir: Path) -> Path:
@@ -90,6 +94,8 @@ def build_task(
     from inspect_ai.model import ModelOutput
     from inspect_ai.solver import solver
 
+    from .inspect_usage import to_inspect_usage
+
     entries = {entry.entry_id: entry for entry in plan.entries}
     collected = result_sink if result_sink is not None else []
 
@@ -126,6 +132,8 @@ def build_task(
                     else None
                 ),
             )
+            if result.usage is not None:
+                state.output.usage = to_inspect_usage(result.usage)
             return state
 
         return solve
@@ -156,6 +164,29 @@ def build_task(
         continue_on_fail=True,
         score_on_error=True,
     )
+
+
+def _save_candidate_usage(log: EvalLog) -> None:
+    from inspect_ai.log import write_eval_log
+
+    from .inspect_usage import add_usage
+
+    # Inspect accounts for calls made through its own model APIs. Generation
+    # goes through gmuse, so lift the reported usage from the saved outputs.
+    has_usage = False
+    for sample in log.samples or []:
+        if (usage := sample.output.usage) is not None:
+            has_usage = True
+            add_usage(sample.model_usage, sample.output.model, usage)
+            add_usage(sample.role_usage, "candidate", usage)
+            add_usage(log.stats.model_usage, sample.output.model, usage)
+            add_usage(log.stats.role_usage, "candidate", usage)
+    if has_usage:
+        location = Path(log.location)
+        with TemporaryDirectory(dir=location.parent) as directory:
+            updated = Path(directory) / location.name
+            write_eval_log(log, updated, format="eval")
+            updated.replace(location)
 
 
 def run_inspect_plan(
@@ -217,6 +248,8 @@ def run_inspect_plan(
         # Fixture execution changes process cwd; never overlap sample execution.
         max_samples=1,
     )
+    for log in logs:
+        _save_candidate_usage(log)
     return InspectRunResult(tuple(logs), tuple(results), resolved_log_dir)
 
 

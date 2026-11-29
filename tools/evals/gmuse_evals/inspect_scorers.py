@@ -163,6 +163,25 @@ def _attach_scores(
         ) from error
 
 
+def _add_judge_usage(log: EvalLog, judge: JudgeConfiguration) -> None:
+    from inspect_ai.event import ModelEvent
+
+    from .inspect_usage import add_usage
+
+    # Post-hoc scoring adds model events but does not update the usage totals.
+    for sample in log.samples or []:
+        for event in sample.events:
+            if (
+                isinstance(event, ModelEvent)
+                and event.model == f"gmuse-litellm/{judge.model}"
+                and (usage := event.output.usage) is not None
+            ):
+                add_usage(sample.model_usage, judge.model, usage)
+                add_usage(sample.role_usage, "judge", usage)
+                add_usage(log.stats.model_usage, judge.model, usage)
+                add_usage(log.stats.role_usage, "judge", usage)
+
+
 def _publish(log: EvalLog, destination: Path) -> None:
     from inspect_ai.log import write_eval_log
 
@@ -243,5 +262,7 @@ def score_inspect_log(
         name = JUDGE_SCORER_NAME
     with _reserve_destination(destination):
         scored = _attach_scores(log, cases, name, judge)
+        if judge is not None:
+            _add_judge_usage(scored, judge)
         _publish(scored, destination)
     return _summary(scored, name, destination)

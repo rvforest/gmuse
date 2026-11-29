@@ -5,14 +5,26 @@ from unittest import mock
 
 import io
 import pytest
+from litellm import ModelResponse
 
 from gmuse.exceptions import CredentialLookupTimeout, LLMError
 from gmuse import credentials
 from gmuse.llm import (
     LLMClient,
+    completion_usage,
     detect_provider,
     resolve_model,
 )
+
+
+def test_completion_usage_is_absent_when_provider_omits_usage() -> None:
+    assert completion_usage(ModelResponse()) is None
+
+
+def test_completion_usage_uses_available_counts_for_an_omitted_total() -> None:
+    usage = completion_usage(ModelResponse(usage={"prompt_tokens": 12}))
+    assert usage is not None
+    assert usage.prompt_tokens == usage.total_tokens == 12
 
 
 class TestDetectProvider:

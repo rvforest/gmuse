@@ -200,13 +200,18 @@ def score_deterministic(
     return record
 
 
-def _judge_failure(record: dict[str, Any], reason: str) -> None:
+def _judge_failure(
+    record: dict[str, Any], reason: str, detail: str | None = None
+) -> None:
+    operational_error = {"category": reason}
+    if detail is not None:
+        operational_error["detail"] = detail
     record.update(
         scoring_status="unscored",
         unscored_reason=reason,
         judge_status="failed",
         operational_errors=[reason],
-        judge_operational_error={"category": reason},
+        judge_operational_error=operational_error,
     )
 
 
@@ -282,15 +287,21 @@ async def score_with_judge(
     except Exception as error:
         _judge_failure(record, classify_error(error).category)
         return
+    stop_detail = (
+        "The judge reached its response token limit."
+        if output.stop_reason == "max_tokens"
+        else None
+    )
     if not output.completion.strip():
-        _judge_failure(record, "empty_response")
+        _judge_failure(record, "empty_response", stop_detail)
         return
     try:
         result = parse_judge_response(
             output.completion, style_context_applicable=prompt.style_context_applicable
         )
-    except JudgeResponseError:
-        _judge_failure(record, "judge_parse_error")
+    except JudgeResponseError as error:
+        detail = f"{stop_detail}\n{error}" if stop_detail else str(error)
+        _judge_failure(record, "judge_parse_error", detail)
         return
     record["hard_failure_gates"].extend(
         {

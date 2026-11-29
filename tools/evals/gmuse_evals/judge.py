@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, ValidationError
 
 from .results import ResolvedCase
 from .schema import EvalModel
@@ -19,7 +19,7 @@ from .taxonomy import (
     UsabilityLabel,
 )
 
-JUDGE_PROMPT_VERSION = 1
+JUDGE_PROMPT_VERSION = 2
 _Nonblank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _SYSTEM_INSTRUCTIONS = (
     "Evaluate a commit message using the staged diff, constraints, context, rubric, "
@@ -28,9 +28,13 @@ _SYSTEM_INSTRUCTIONS = (
     "unsupported claims, specificity, concision, and scope. If the candidate saw "
     "a truncated diff, do not penalize omissions from unseen portions. Use the "
     "examples as guidance and allow other valid answers. Hard failures make the "
-    "message unusable. Give brief rationales. Use JSON null for the style/context "
-    "rating and rationale when style_context_applicable is false. Return one "
-    "JSON object matching this schema:\n"
+    "message unusable. Return one JSON object with all required fields and no "
+    "Markdown. In rationales, include accuracy, message_quality, style_context_fit, "
+    "and usability. Write a brief rationale for usability explaining why the message "
+    "is ready to use or what edits it needs, even when it is usable. When "
+    "style_context_applicable is false, include style_context_fit in both scores "
+    "and rationales with JSON null as its value. Check that every required key "
+    "is present before replying. Match this schema:\n"
 )
 
 
@@ -40,7 +44,7 @@ class JudgeConfiguration(EvalModel):
     model: _Nonblank
     max_tokens: int = Field(default=1000, gt=0)
     timeout: int = Field(default=30, gt=0)
-    prompt_version: Literal[1] = JUDGE_PROMPT_VERSION
+    prompt_version: Literal[2] = JUDGE_PROMPT_VERSION
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,13 +156,34 @@ def parse_judge_response(raw: str, *, style_context_applicable: bool) -> JudgeRe
     """
     try:
         decoded = json.loads(raw, object_pairs_hook=_unique_fields)
-        result = JudgeResult.model_validate(decoded, strict=True)
-    except (ValueError, RecursionError):
-        raise JudgeResponseError("Invalid judge response") from None
-    if (result.scores.style_context_fit is not None) != style_context_applicable or (
-        result.rationales.style_context_fit is not None
-    ) != style_context_applicable:
+    except json.JSONDecodeError as error:
         raise JudgeResponseError(
-            "Invalid rubric rating applicability or schema version"
+            f"Invalid JSON at line {error.lineno}, column {error.colno}."
+        ) from None
+    except (ValueError, RecursionError) as error:
+        detail = (
+            "Duplicate JSON field."
+            if str(error) == "Duplicate JSON field"
+            else "Invalid JSON structure."
         )
+        raise JudgeResponseError(detail) from None
+    try:
+        result = JudgeResult.model_validate(decoded, strict=True)
+    except ValidationError as error:
+        details = []
+        for issue in error.errors(include_input=False, include_url=False)[:5]:
+            location = issue["loc"]
+            if issue["type"] == "extra_forbidden":
+                # Extra keys are model-generated text. Keep them in the transcript.
+                location = location[:-1]
+            path = ".".join(map(str, location)) or "response"
+            details.append(f"{path} — {issue['msg']}")
+        raise JudgeResponseError("\n".join(details)) from None
+    for field, value in (
+        ("scores.style_context_fit", result.scores.style_context_fit),
+        ("rationales.style_context_fit", result.rationales.style_context_fit),
+    ):
+        if (value is not None) != style_context_applicable:
+            expected = "a value" if style_context_applicable else "JSON null"
+            raise JudgeResponseError(f"{field} must be {expected} for this sample.")
     return result

@@ -1112,7 +1112,7 @@ provides-extras = ["clipboard"]
 [package.metadata.requires-dev]
 dev = [
     { name = "diff-cover", specifier = ">=9.0" },
-    { name = "inspect-ai", specifier = ">=0.3.120" },
+    { name = "inspect-ai", specifier = ">=0.3.290" },
     { name = "license-expression", specifier = ">=30.0" },
     { name = "nox", specifier = ">=2026" },
     { name = "pre-commit", specifier = ">=4.2.0" },

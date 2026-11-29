@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from inspect_ai.log import read_eval_log
+from inspect_ai.log import read_eval_log, write_eval_log
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals.cli import app
@@ -38,6 +38,26 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     repeated = runner.invoke(app, args)
     assert repeated.exit_code == 2
     assert output.read_bytes() == saved
+
+    legacy = read_eval_log(source)
+    legacy.eval.task = "gmuse-smoke-check"
+    assert legacy.samples
+    for sample in legacy.samples:
+        del sample.metadata["generated_message"]
+    legacy_path = tmp_path / "old-candidates.eval"
+    write_eval_log(legacy, legacy_path)
+    unscored_path = tmp_path / "unscored.eval"
+    result = runner.invoke(
+        app, ["score", "--log", str(legacy_path), "--output", str(unscored_path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Unscored: 5" in result.output
+    unscored = read_eval_log(unscored_path)
+    assert unscored.eval.task == "gmuse-smoke-check-checked"
+    assert unscored.results
+    aggregate, outcomes = unscored.results.scores
+    assert aggregate.scored_samples == 0 and aggregate.unscored_samples == 5
+    assert outcomes.metrics["unscored_or_hard_failed"].value == 5
 
 
 def test_score_reports_invalid_log(tmp_path: Path) -> None:

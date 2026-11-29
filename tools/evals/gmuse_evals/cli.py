@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from shlex import quote
 
 import typer
 from pydantic import ValidationError
@@ -304,11 +305,14 @@ def run(
         planned_entries=len(plan.entries),
         log_locations=locations,
     )
-    typer.echo(f"Inspect log: {', '.join(locations)}")
+    typer.echo(f"Candidate Inspect log: {', '.join(locations)}")
     typer.echo(f"Completed entries: {summary.completed_entries}")
     typer.echo(f"Validation passed: {summary.validation_passed}")
     typer.echo(f"Validation failed: {summary.validation_failed}")
     typer.echo(f"Operational errors: {summary.operational_errors}")
+    typer.echo(
+        f"View candidates: uv run inspect view --log-dir {quote(str(execution.log_dir))}"
+    )
 
 
 @app.command("score")
@@ -370,12 +374,20 @@ def score(
         raise typer.Exit(code=2) from error
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
+    typer.echo(f"Source candidate log: {log.expanduser().resolve()}")
     typer.echo(f"Candidate samples: {summary.total}")
     label = "Scored" if judge is not None else "Deterministically scored"
     typer.echo(f"{label}: {summary.scored}")
     typer.echo(f"Hard failures: {summary.hard_failed}")
     typer.echo(f"Unscored: {summary.unscored}")
+    for sample_id, reason, detail in summary.unscored_samples:
+        suffix = f" — {' '.join(detail.splitlines())}" if detail else ""
+        typer.echo(f"  {sample_id}: {reason}{suffix}")
     if judge is not None:
         typer.echo(f"Judge requests: {summary.judge_requests}")
+        typer.echo(f"Rubric judgments: {summary.rubric_judgments}")
     else:
         typer.echo("Provider calls: 0")
+    typer.echo(
+        f"View scores: uv run inspect view --log-dir {quote(str(summary.destination.parent))}"
+    )

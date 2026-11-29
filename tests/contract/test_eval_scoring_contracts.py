@@ -1,5 +1,6 @@
 """Offline scoring contracts for saved gmuse Inspect logs."""
 
+from math import isnan
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from inspect_ai.log import EvalLog, read_eval_log, write_eval_log
 from tools.evals.gmuse_evals.inspect_runner import run_inspect_plan
 from tools.evals.gmuse_evals.inspect_scorers import (
     DETERMINISTIC_SCORER_NAME,
+    OUTCOME_SCORER_NAME,
     InspectScoringError,
     score_inspect_log,
 )
@@ -66,10 +68,14 @@ def test_offline_scoring_preserves_source_and_attaches_native_evidence(
     )
     assert summary.destination == destination
     scored = _read_local_log(destination)
-    assert scored.metadata == source.metadata
-    assert not scored.reductions
+    assert source.metadata
+    assert all(scored.metadata[key] == value for key, value in source.metadata.items())
+    assert scored.metadata["scoring"]["candidate_log"]["run_id"] == source.eval.run_id
     assert scored.results is not None
-    assert not scored.results.scores
+    checks, outcomes = scored.results.scores
+    assert checks.metrics["hard_failures"].value == 1
+    assert checks.unscored_samples == 1
+    assert outcomes.metrics["unscored_or_hard_failed"].value == 2
     assert source.samples is not None and scored.samples is not None
     for original_sample, scored_sample in zip(
         source.samples, scored.samples, strict=True
@@ -87,11 +93,14 @@ def test_offline_scoring_preserves_source_and_attaches_native_evidence(
     assert invalid.scores is not None and failed.scores is not None
     invalid_score = invalid.scores[DETERMINISTIC_SCORER_NAME]
     failed_score = failed.scores[DETERMINISTIC_SCORER_NAME]
-    assert invalid_score.value == "scored"
+    assert invalid_score.value == {"hard_failure": True, "usability": "unusable"}
+    assert invalid.scores[OUTCOME_SCORER_NAME].value == "Hard failure"
     assert invalid_score.metadata is not None
     assert invalid_score.metadata["hard_failure_gates"]
     assert "aggregate_score" not in invalid_score.metadata
-    assert failed_score.value == "unscored"
+    assert isinstance(failed_score.value, float) and isnan(failed_score.value)
+    assert failed.scores[OUTCOME_SCORER_NAME].value == "Unscored"
+    assert failed_score.reason == "candidate_operational_failure"
     assert failed_score.metadata is not None
     assert failed_score.metadata["unscored_reason"] == "candidate_operational_failure"
     assert failed_score.metadata["hard_failure_gates"] == []

@@ -122,18 +122,22 @@ def build_task(
                 state.metadata[JUDGE_EVIDENCE_KEY] = capture_evidence(
                     result.canonical_staged_diff, result.context, entry.generation.hint
                 ).model_dump(mode="json", exclude_defaults=True)
-            state.output = ModelOutput(
+            state.output = ModelOutput.from_content(
                 model=entry.model or "deterministic-check",
-                completion=result.message or "",
-                metadata=metadata,
+                content=result.message or "",
                 error=(
                     result.operational_error.message
                     if result.operational_error is not None
                     else None
                 ),
             )
+            state.output.metadata = metadata
             if result.usage is not None:
                 state.output.usage = to_inspect_usage(result.usage)
+            if result.message is not None:
+                # The production prompt stays private. Show the saved response in
+                # Messages as well as the sample's native ModelOutput.
+                state.messages.append(state.output.choices[0].message)
             return state
 
         return solve
@@ -159,7 +163,12 @@ def build_task(
         scorer=None,
         model="mockllm/deterministic",
         metadata=metadata,
-        name=f"gmuse-{plan.suite_id}-{plan.mode}",
+        name=f"gmuse-{plan.suite_id}-{plan.mode}-candidates",
+        description=(
+            f"Generate candidate commit messages with {', '.join(plan.models)}."
+            if plan.models
+            else "Generate deterministic candidate commit messages for an offline check."
+        ),
         fail_on_error=False,
         continue_on_fail=True,
         score_on_error=True,

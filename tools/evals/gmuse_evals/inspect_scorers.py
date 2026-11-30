@@ -160,7 +160,7 @@ def _native_score(record: dict[str, Any], answer: str | None) -> Score:
 
     ratings = record["effective_ratings"]
     value = {key: ratings[key] for key in RUBRIC_DIMENSIONS if ratings[key] is not None}
-    value["hard_failure"] = ratings["hard_failed"]
+    value["hard_checks_passed"] = not ratings["hard_failed"]
     if ratings["usability"] is not None:
         value["usability"] = ratings["usability"]
     if judge_result := record["judge_result"]:
@@ -278,7 +278,7 @@ def _attach_scores(
                 TaskSamplesColumn(id="input", visible=False),
                 TaskSamplesColumn(id="target", visible=False),
                 TaskSamplesColumn(id="duration", visible=False),
-                TaskSamplesColumn.score(name, "hard_failure", visible=False),
+                TaskSamplesColumn.score(name, "hard_checks_passed", visible=False),
             ],
             score_labels={OUTCOME_SCORER_NAME: "Scoring outcome"},
         )

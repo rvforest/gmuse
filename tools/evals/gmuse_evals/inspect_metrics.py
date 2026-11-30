@@ -28,7 +28,11 @@ def results_metric(include_rubric: bool) -> Metric:
     def summarize(scores: list[SampleScore]) -> dict[str, float]:
         values = [sample.score.as_dict() for sample in scores]
         results: dict[str, float] = {
-            "hard_failures": sum(value["hard_failure"] is True for value in values)
+            "hard_failures": sum(
+                value.get("hard_checks_passed") is False
+                or value.get("hard_failure") is True
+                for value in values
+            )
         }
         if include_rubric:
             results["rubric_judgments"] = sum("accuracy" in value for value in values)

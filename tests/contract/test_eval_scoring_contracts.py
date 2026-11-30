@@ -93,7 +93,7 @@ def test_offline_scoring_preserves_source_and_attaches_native_evidence(
     assert invalid.scores is not None and failed.scores is not None
     invalid_score = invalid.scores[DETERMINISTIC_SCORER_NAME]
     failed_score = failed.scores[DETERMINISTIC_SCORER_NAME]
-    assert invalid_score.value == {"hard_failure": True, "usability": "unusable"}
+    assert invalid_score.value == {"hard_checks_passed": False, "usability": "unusable"}
     assert invalid.scores[OUTCOME_SCORER_NAME].value == "Hard failure"
     assert invalid_score.metadata is not None
     assert invalid_score.metadata["hard_failure_gates"]

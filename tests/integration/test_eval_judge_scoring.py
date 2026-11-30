@@ -189,7 +189,7 @@ def test_judge_saved_curated_comparison(
     hard_failed = records_by_message["x" * 90]
     assert hard_failed["judge_status"] == "skipped_hard_failure"
     assert scores_by_message["x" * 90].value == {
-        "hard_failure": True,
+        "hard_checks_passed": False,
         "usability": "unusable",
     }
     deterministic_explanation = scores_by_message["x" * 90].explanation

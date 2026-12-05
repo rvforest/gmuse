@@ -1,7 +1,7 @@
 # Maintainer Evals Implementation Plan
 
 See the [fixture specification](../../../specs/009-eval-fixtures-and-suites/spec.md)
-for the asset foundation and the [maintainer guide](../../source/development/contributing.md#maintainer-eval-runner)
+for the asset foundation and the [maintainer guide](../../source/development/evaluations.md)
 for running and scoring evals.
 
 The eval system is maintainer-only tooling. It should not become part of the

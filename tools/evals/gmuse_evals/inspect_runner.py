@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Any
 
 from gmuse.commit import ResponseGenerator
 
 from .execution import CaseExecutionResult, execute_entry
-from .logs import build_run_metadata, resolve_log_dir
+from .logs import DEFAULT_INSPECT_LOG_DIR, build_run_metadata
 from .run_plan import RunPlan
 from .scoring_evidence import JUDGE_EVIDENCE_KEY, capture_evidence
+
+if TYPE_CHECKING:
+    from inspect_ai.log import EvalLog
 
 
 def _debug_directory(log_dir: Path) -> Path:
@@ -90,6 +94,8 @@ def build_task(
     from inspect_ai.model import ModelOutput
     from inspect_ai.solver import solver
 
+    from .inspect_usage import to_inspect_usage
+
     entries = {entry.entry_id: entry for entry in plan.entries}
     collected = result_sink if result_sink is not None else []
 
@@ -116,16 +122,22 @@ def build_task(
                 state.metadata[JUDGE_EVIDENCE_KEY] = capture_evidence(
                     result.canonical_staged_diff, result.context, entry.generation.hint
                 ).model_dump(mode="json", exclude_defaults=True)
-            state.output = ModelOutput(
+            state.output = ModelOutput.from_content(
                 model=entry.model or "deterministic-check",
-                completion=result.message or "",
-                metadata=metadata,
+                content=result.message or "",
                 error=(
                     result.operational_error.message
                     if result.operational_error is not None
                     else None
                 ),
             )
+            state.output.metadata = metadata
+            if result.usage is not None:
+                state.output.usage = to_inspect_usage(result.usage)
+            if result.message is not None:
+                # The production prompt stays private. Show the saved response in
+                # Messages as well as the sample's native ModelOutput.
+                state.messages.append(state.output.choices[0].message)
             return state
 
         return solve
@@ -138,7 +150,7 @@ def build_task(
         selected_model_ids=plan.models,
         prompt_version="1.0.0",
         effective_generation_defaults=plan.overrides,
-        guardrails=dict(plan.guardrails.as_dict()),
+        max_samples=plan.max_samples,
         deterministic_output_policy=(
             "format_valid_v1" if plan.mode == "check" else None
         ),
@@ -151,11 +163,39 @@ def build_task(
         scorer=None,
         model="mockllm/deterministic",
         metadata=metadata,
-        name=f"gmuse-{plan.suite_id}-{plan.mode}",
+        name=f"gmuse-{plan.suite_id}-{plan.mode}-candidates",
+        description=(
+            f"Generate candidate commit messages with {', '.join(plan.models)}."
+            if plan.models
+            else "Generate deterministic candidate commit messages for an offline check."
+        ),
         fail_on_error=False,
         continue_on_fail=True,
         score_on_error=True,
     )
+
+
+def _save_candidate_usage(log: EvalLog) -> None:
+    from inspect_ai.log import write_eval_log
+
+    from .inspect_usage import add_usage
+
+    # Inspect accounts for calls made through its own model APIs. Generation
+    # goes through gmuse, so lift the reported usage from the saved outputs.
+    has_usage = False
+    for sample in log.samples or []:
+        if (usage := sample.output.usage) is not None:
+            has_usage = True
+            add_usage(sample.model_usage, sample.output.model, usage)
+            add_usage(sample.role_usage, "candidate", usage)
+            add_usage(log.stats.model_usage, sample.output.model, usage)
+            add_usage(log.stats.role_usage, "candidate", usage)
+    if has_usage:
+        location = Path(log.location)
+        with TemporaryDirectory(dir=location.parent) as directory:
+            updated = Path(directory) / location.name
+            write_eval_log(log, updated, format="eval")
+            updated.replace(location)
 
 
 def run_inspect_plan(
@@ -175,7 +215,6 @@ def run_inspect_plan(
         plan: Selected entries and run metadata. Live entries make provider
             calls unless a response generator is supplied.
         log_dir: Inspect log destination, defaulting to ``.gmuse-evals/inspect``.
-            An explicit destination must not contain existing ``.eval`` files.
         preserve_debug: Preserve repository copies and raw prompt files under
             the enclosing ``.gmuse-evals/debug`` directory, or ``debug`` beside
             a custom log directory. These artifacts outlive temporary fixtures.
@@ -187,14 +226,17 @@ def run_inspect_plan(
         Entry failures remain in the results so later entries can execute.
 
     Raises:
-        LogLocationError: If the explicit destination contains Inspect logs.
         OSError: If the log directory cannot be created.
         ImportError: If the optional Inspect dependency is unavailable.
     """
     from inspect_ai import eval as inspect_eval
 
-    explicit = log_dir is not None
-    resolved_log_dir = resolve_log_dir(log_dir, explicit=explicit)
+    resolved_log_dir = (
+        (Path(log_dir) if log_dir is not None else DEFAULT_INSPECT_LOG_DIR)
+        .expanduser()
+        .resolve()
+    )
+    resolved_log_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, object]] = []
     task = build_task(
         plan,
@@ -215,6 +257,8 @@ def run_inspect_plan(
         # Fixture execution changes process cwd; never overlap sample execution.
         max_samples=1,
     )
+    for log in logs:
+        _save_candidate_usage(log)
     return InspectRunResult(tuple(logs), tuple(results), resolved_log_dir)
 
 

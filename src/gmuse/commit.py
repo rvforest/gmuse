@@ -34,7 +34,7 @@ from gmuse.git import (
     load_repository_instructions,
     truncate_diff,
 )
-from gmuse.llm import LLMClient
+from gmuse.llm import CompletionUsage, LLMClient
 from gmuse.logging import get_logger
 from gmuse.prompts import (
     PROMPT_VERSION,
@@ -410,6 +410,8 @@ def generate_message_attempt(
     context: Optional[GenerationContext] = None,
     credential_lookup_timeout: float | None = None,
     response_generator: ResponseGenerator | None = None,
+    *,
+    on_usage: Callable[[CompletionUsage], None] | None = None,
 ) -> GenerationAttemptResult:
     """Observe one production generation attempt without hiding failures.
 
@@ -433,6 +435,8 @@ def generate_message_attempt(
         response_generator: Optional synchronous callback replacing the LLM
             call. See :data:`ResponseGenerator` for accepted arguments. It must
             return raw message text, which is validated without modification.
+        on_usage: Optional observer for provider-reported token counts.
+            Ignored when a response generator is supplied.
 
     Returns:
         A result containing raw output, prompt metadata, validation, and any
@@ -485,6 +489,7 @@ def generate_message_attempt(
                 user_prompt=user_prompt,
                 temperature=float(config.get("temperature", 0.7)),
                 max_tokens=int(config.get("max_tokens", 500)),
+                **({"on_usage": on_usage} if on_usage is not None else {}),
             )
     except Exception as error:
         return GenerationAttemptResult(

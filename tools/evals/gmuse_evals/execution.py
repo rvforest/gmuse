@@ -20,6 +20,7 @@ from gmuse.commit import (
     generate_message_attempt,
 )
 from gmuse.exceptions import NoStagedChangesError
+from gmuse.llm import CompletionUsage
 
 from .deterministic import deterministic_response
 from .errors import OperationalError, classify_error
@@ -48,6 +49,7 @@ class CaseExecutionResult:
             paths and repository context are excluded from ``as_metadata``.
         canonical_staged_diff: The exact staged diff before prompt truncation.
             Available for capture in curated synthetic fixture logs.
+        usage: Provider-reported token counts, when available.
     """
 
     entry_id: str
@@ -62,6 +64,7 @@ class CaseExecutionResult:
     preserved_repository: str | None = None
     raw_prompt: str | None = None
     canonical_staged_diff: str | None = None
+    usage: CompletionUsage | None = None
 
     def as_metadata(self, entry: RunEntry) -> dict[str, object]:
         """Return Inspect-safe sample metadata, including invalid output.
@@ -162,6 +165,7 @@ def execute_entry(
         returned as operational failures, with no message or context.
     """
     started = time.perf_counter()
+    usage: list[CompletionUsage] = []
     debug_root = (
         Path(debug_dir).expanduser().resolve() if debug_dir is not None else None
     )
@@ -216,6 +220,7 @@ def execute_entry(
                     hint=entry.generation.hint,
                     context=context,
                     response_generator=callback,
+                    on_usage=usage.append,
                 )
                 raw_prompt = None
                 if preserve_debug:
@@ -242,6 +247,7 @@ def execute_entry(
                     preserved_repository=preserved_repository,
                     raw_prompt=prompt_path,
                     canonical_staged_diff=repository.staged_diff.raw_diff,
+                    usage=next(iter(usage), None),
                 )
     except Exception as error:
         operational = classify_error(error)
@@ -257,6 +263,7 @@ def execute_entry(
             context=None,
             staged_diff_digest=None,
             duration_seconds=time.perf_counter() - started,
+            usage=next(iter(usage), None),
         )
 
 

@@ -10,7 +10,7 @@ from inspect_ai.model import (
     Model,
     ModelAPI,
     ModelOutput,
-    ModelUsage,
+    StopReason,
     get_model,
     modelapi,
 )
@@ -19,6 +19,16 @@ from litellm import ModelResponse, acompletion
 
 from gmuse.credentials import infer_provider_from_model, resolve_provider_credential
 from gmuse.exceptions import CredentialLookupTimeout
+from gmuse.llm import completion_usage
+
+from .inspect_usage import to_inspect_usage
+
+_STOP_REASONS: dict[str, StopReason] = {
+    "stop": "stop",
+    "length": "max_tokens",
+    "content_filter": "content_filter",
+    "tool_calls": "tool_calls",
+}
 
 
 def _api_key(model: str, timeout: float | None) -> str | None:
@@ -79,14 +89,12 @@ class LiteLLMJudgeAPI(ModelAPI):
         output = ModelOutput.from_content(
             model=response.model or self.model_name,
             content=(choice.message.content or "") if choice else "",
+            stop_reason=_STOP_REASONS.get(
+                choice.finish_reason if choice else "", "unknown"
+            ),
         )
-        usage = response.get("usage")
-        if usage is not None:
-            output.usage = ModelUsage(
-                input_tokens=usage.prompt_tokens,
-                output_tokens=usage.completion_tokens,
-                total_tokens=usage.total_tokens,
-            )
+        if (usage := completion_usage(response)) is not None:
+            output.usage = to_inspect_usage(usage)
         return output
 
 

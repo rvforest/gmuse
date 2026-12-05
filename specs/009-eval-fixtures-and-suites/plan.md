@@ -101,8 +101,7 @@ tools/evals/gmuse_evals/
 ├── models.py  # canonical import surface
 ├── load.py
 ├── validate.py
-├── cli.py
-└── inspect_adapter.py
+└── cli.py
 
 tests/unit/
 tests/integration/
@@ -112,8 +111,7 @@ tests/integration/
 usability definitions. A rubric holds the criteria, failure conditions,
 objective gates, and examples for one case. Composition collection and domain
 rules live outside the validation orchestrator so each module has one purpose.
-Feature 010, not feature 009, renders source assets into Inspect targets and
-metadata.
+The production runner builds Inspect samples directly from resolved cases.
 
 ## Phase 0: Research Decisions
 
@@ -171,24 +169,11 @@ technical or policy decision remains before task generation.
 7. Render grouped `Suite composition` output with case counts and clear
    ordinary/safety wording. Provide `--strict-composition` for advisory-goal
    promotion.
-8. Extend the Inspect adapter descriptor with profile and rubric
-   identity/revision/digest. It does not render scoring prompts or execute
-   scoring.
-9. Update maintainer documentation and quickstart.
-10. Align the downstream handoff with [PR #105](https://github.com/rvforest/gmuse/pull/105).
-    - [010](../010-eval-runner/plan.md) supplies generation metadata, including
-      observed staged-diff and rendered prompt hashes.
-    - [011](../011-eval-live-budgeting-resume/plan.md) permits optional
-      reuse only with compatible generation identities and verified matching
-      hashes. Ineligible entries follow normal live-run limits.
-    - For [curated judging](../../docs/source/development/contributing.md#compare-candidates-with-a-rubric-judge),
-      the candidate log stores the diff and context. The scored log records
-      the rubric and scoring profile used. Samples without valid evidence skip
-      the judge.
-    - [013](../draft/013-eval-baselines-comparison/plan.md) checks per-case
-      evidence and scoring criteria before reporting named score deltas.
-      Missing or incompatible provenance makes those deltas inconclusive.
-11. Run focused tests, the smoke/core validation commands, full lint/format/type
+8. Update maintainer documentation and quickstart.
+9. Record fixture and case identities in native Inspect samples. For curated
+   judging, save the diff and context in the candidate log and record the
+   rubric and scoring profile identities in the scored log.
+10. Run focused tests, the smoke/core validation commands, full lint/format/type
     checks, and documentation checks. Verify no provider calls, raw prompt
     exposure, or ordinary-product CLI changes.
 

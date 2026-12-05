@@ -17,6 +17,8 @@ import contextlib
 import io
 import os
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Final, Generator, Optional
 
 import litellm
@@ -213,6 +215,48 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
     return default_model
 
 
+@dataclass(frozen=True, slots=True)
+class CompletionUsage:
+    """Token counts reported by a completion provider."""
+
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    reasoning_tokens: int | None
+
+
+def completion_usage(response: litellm.ModelResponse) -> CompletionUsage | None:
+    """Read LiteLLM's normalized token usage when present.
+
+    Args:
+        response: Non-streaming response returned by the provider.
+    """
+    usage = response.get("usage")
+    if usage is None:
+        return None
+    prompt_tokens = usage.get("prompt_tokens")
+    completion_tokens = usage.get("completion_tokens")
+    if not isinstance(prompt_tokens, int) or not isinstance(completion_tokens, int):
+        return None
+    prompt_details = usage.get("prompt_tokens_details")
+    completion_details = usage.get("completion_tokens_details")
+    total_tokens = usage.get("total_tokens")
+    return CompletionUsage(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        total_tokens=(
+            total_tokens
+            if isinstance(total_tokens, int) and total_tokens > 0
+            else prompt_tokens + completion_tokens
+        ),
+        cache_read_tokens=getattr(prompt_details, "cached_tokens", None),
+        cache_write_tokens=getattr(prompt_details, "cache_creation_tokens", None),
+        reasoning_tokens=getattr(completion_details, "reasoning_tokens", None),
+    )
+
+
 class LLMClient:
     """Client for generating text using LLM providers.
 
@@ -287,6 +331,8 @@ class LLMClient:
         user_prompt: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
+        *,
+        on_usage: Callable[[CompletionUsage], None] | None = None,
     ) -> str:
         """Generate text using the LLM.
 
@@ -295,6 +341,7 @@ class LLMClient:
             user_prompt: User message with context and task
             temperature: Sampling temperature (0.0-1.0, default: 0.7)
             max_tokens: Maximum tokens in response (default: 500)
+            on_usage: Optional observer for provider-reported token counts.
 
         Returns:
             Generated text from LLM
@@ -331,6 +378,12 @@ class LLMClient:
                     timeout=self.timeout,
                     api_key=self.api_key,
                 )
+
+            if (
+                on_usage is not None
+                and (usage := completion_usage(response)) is not None
+            ):
+                on_usage(usage)
 
             # Extract generated text
             content: str | None = response.choices[0].message.content

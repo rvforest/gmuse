@@ -26,50 +26,6 @@ class RunPlanError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
-class Guardrails:
-    """Run selection limits checked by :func:`build_run_plan`.
-
-    Attributes:
-        max_samples: Positive entry cap required for live plans. The plan
-            builder keeps the first entries up to this cap; the CLI rejects
-            live matrices whose full size exceeds the cap before execution.
-        max_tokens: Unsupported run-wide token limit; any value is rejected.
-            Per-response token limits belong in EffectiveGenerationConfig.
-        max_cost: Unsupported run-wide cost limit; any value is rejected.
-        time_limit: Unsupported run-wide time limit; any value is rejected.
-        concurrency: None or 1. Other values are rejected because fixture
-            execution changes the process working directory.
-
-    Example:
-        >>> Guardrails(max_samples=2).configured()
-        True
-    """
-
-    max_samples: int | None = None
-    max_tokens: int | None = None
-    max_cost: float | None = None
-    time_limit: int | None = None
-    concurrency: int | None = None
-
-    def as_dict(self) -> dict[str, int | float | None]:
-        """Return JSON-compatible configured limits."""
-        return {
-            "samples": self.max_samples,
-            "tokens": self.max_tokens,
-            "cost": self.max_cost,
-            "time": self.time_limit,
-            "concurrency": self.concurrency,
-        }
-
-    def configured(self) -> bool:
-        """Return whether a positive sample cap is configured.
-
-        Other limit fields are validated separately by :func:`build_run_plan`.
-        """
-        return self.max_samples is not None and self.max_samples > 0
-
-
-@dataclass(frozen=True, slots=True)
 class EffectiveGenerationConfig:
     """Generation settings resolved for one case/format/model entry.
 
@@ -180,11 +136,8 @@ class RunPlan:
         mode: ``check`` for deterministic output or ``live`` for provider calls.
         suite_id: Source suite identifier.
         suite_version: Source suite revision as a string.
-        entries: Selected entries after applying the sample cap, ordered by
-            validated case, format, then model.
-        planned_entries: Full matrix size before applying the sample cap;
-            may exceed the number of selected entries.
-        guardrails: Limits used to validate and cap the plan.
+        entries: Selected entries ordered by validated case, format, then model.
+        max_samples: Maximum number of entries allowed for this run.
         overrides: Caller-provided generation overrides. Non-None values take
             precedence over case or fixture settings and production defaults.
         capture_judge_evidence: Whether the live selection can save curated evidence.
@@ -200,8 +153,7 @@ class RunPlan:
     suite_id: str
     suite_version: str
     entries: tuple[RunEntry, ...]
-    planned_entries: int
-    guardrails: Guardrails = field(default_factory=Guardrails)
+    max_samples: int | None = None
     overrides: dict[str, Any] = field(default_factory=dict)
     capture_judge_evidence: bool = False
 
@@ -216,27 +168,6 @@ class RunPlan:
         return tuple(
             dict.fromkeys(entry.model for entry in self.entries if entry.model)
         )
-
-    def metadata(self) -> dict[str, object]:
-        """Return plan-level metadata suitable for Inspect."""
-        return {
-            "execution_mode": self.mode,
-            "suite_id": self.suite_id,
-            "suite_version": self.suite_version,
-            "selected_case_ids": list(self.selected_case_ids),
-            "selected_model_ids": list(self.models),
-            "planned_entries": self.planned_entries,
-            "effective_generation_defaults": self.overrides,
-            "guardrails": self.guardrails.as_dict(),
-            "deterministic_output_policy": "format_valid_v1"
-            if self.mode == "check"
-            else None,
-        }
-
-
-# ``EvalRun`` is the public name used by the data model; the resolved run
-# object is represented by the same immutable plan in this implementation.
-EvalRun = RunPlan
 
 
 def _effective_config(
@@ -291,14 +222,11 @@ def build_run_plan(
     models: tuple[str, ...] = (),
     formats: tuple[str, ...] = (),
     overrides: dict[str, Any] | None = None,
-    guardrails: Guardrails | None = None,
+    max_samples: int | None = None,
 ) -> RunPlan:
     """Expand a validated suite into ordered case/format/model entries.
 
-    This function only plans execution and makes no provider calls. It keeps
-    the first ``guardrails.max_samples`` entries when a cap is supplied, while
-    ``planned_entries`` retains the full matrix size. The CLI separately
-    rejects live matrices exceeding the cap rather than running a subset.
+    Reject a selection above the sample cap before any execution.
 
     Args:
         validated: The spec-009 suite validation result.
@@ -309,27 +237,19 @@ def build_run_plan(
             case's declared formats.
         overrides: Non-None generation overrides take precedence over case
             settings, fixture instructions, and production defaults.
-        guardrails: Entry cap and supported concurrency setting. Live mode
-            requires a positive sample cap; run-wide token, cost, and time
-            limits are rejected in both modes.
+        max_samples: Positive upper bound on the selected matrix. Required in live mode.
 
     Returns:
-        A plan ordered by validated case, format, then model, with selected
-        entries capped and the full matrix size retained in ``planned_entries``.
+        A plan ordered by validated case, format, then model.
 
     Raises:
-        RunPlanError: If validation, selection, or guardrails are invalid.
+        RunPlanError: If validation, selection, or the sample cap are invalid.
 
     Example:
         >>> from .validate import validate_suite
         >>> validated = validate_suite("evals", "smoke")
-        >>> plan = build_run_plan(
-        ...     validated, mode="check", guardrails=Guardrails(max_samples=1)
-        ... )
-        >>> len(plan.entries)
-        1
-        >>> plan.planned_entries > len(plan.entries)
-        True
+        >>> len(build_run_plan(validated, mode="check").entries)
+        5
     """
     if mode not in {"check", "live"}:
         raise RunPlanError("mode must be either 'check' or 'live'")
@@ -343,21 +263,10 @@ def build_run_plan(
     if mode == "live" and not models:
         raise RunPlanError("--model is required with --mode live")
 
-    limits = guardrails or Guardrails()
-    if any(
-        value is not None
-        for value in (limits.max_tokens, limits.max_cost, limits.time_limit)
-    ):
-        raise RunPlanError(
-            "token, cost, and time limits are unsupported by the direct gmuse "
-            "provider path; use --limit-samples and --max-tokens instead"
-        )
-    if limits.concurrency not in (None, 1):
-        raise RunPlanError("concurrency must be 1: fixture execution changes directory")
-    if mode == "live" and not limits.configured():
-        raise RunPlanError(
-            "live evals require an explicit --limit-samples guardrail greater than zero"
-        )
+    if mode == "live" and max_samples is None:
+        raise RunPlanError("--limit-samples is required with --mode live")
+    if max_samples is not None and max_samples < 1:
+        raise RunPlanError("--limit-samples must be greater than zero")
     resolved_overrides = dict(overrides or {})
     capture_judge_evidence = (
         mode == "live"
@@ -391,18 +300,16 @@ def build_run_plan(
 
     if not entries:
         raise RunPlanError("no matching cases or formats were selected")
-    planned_entries = len(entries)
-    if limits.max_samples is not None:
-        if limits.max_samples <= 0:
-            raise RunPlanError("sample limit must be greater than zero")
-        entries = entries[: limits.max_samples]
+    if max_samples is not None and len(entries) > max_samples:
+        raise RunPlanError(
+            f"Selected samples {len(entries)} exceed --limit-samples {max_samples}."
+        )
     return RunPlan(
         mode=mode,
         suite_id=validated.suite.id,
         suite_version=str(validated.suite.revision),
         entries=tuple(entries),
-        planned_entries=planned_entries,
-        guardrails=limits,
+        max_samples=max_samples,
         overrides=resolved_overrides,
         capture_judge_evidence=capture_judge_evidence,
     )
@@ -410,8 +317,6 @@ def build_run_plan(
 
 __all__ = [
     "EffectiveGenerationConfig",
-    "EvalRun",
-    "Guardrails",
     "RunEntry",
     "RunMode",
     "RunPlan",

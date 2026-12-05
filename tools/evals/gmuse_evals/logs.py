@@ -16,10 +16,6 @@ EVAL_SCHEMA_VERSION = "2.0"
 DEFAULT_INSPECT_LOG_DIR = Path(".gmuse-evals") / "inspect"
 
 
-class LogLocationError(ValueError):
-    """Raised before execution when a log location is invalid or conflicts."""
-
-
 @dataclass(frozen=True, slots=True)
 class RunSummary:
     """Counts reported after Inspect entries have reached the solver."""
@@ -41,59 +37,6 @@ class RunSummary:
             "operational_errors": self.operational_errors,
             "log_locations": list(self.log_locations),
         }
-
-
-def locate_log_dir(
-    log_dir: Path | str | None = None, *, explicit: bool = False
-) -> Path:
-    """Resolve and validate a local Inspect log path without creating it.
-
-    Args:
-        log_dir: Destination, defaulting to ``.gmuse-evals/inspect``.
-        explicit: Reject a directory containing a prior Inspect run.
-
-    Returns:
-        Absolute directory path, which may not yet exist.
-
-    Raises:
-        LogLocationError: If the destination is not a directory or conflicts
-            with a prior run.
-
-    Example:
-        >>> locate_log_dir("new-eval-logs").name
-        'new-eval-logs'
-    """
-    path = (
-        (Path(log_dir) if log_dir is not None else DEFAULT_INSPECT_LOG_DIR)
-        .expanduser()
-        .resolve()
-    )
-    for ancestor in (path, *path.parents):
-        if ancestor.exists():
-            if not ancestor.is_dir():
-                raise LogLocationError(
-                    f"Inspect log location is not a directory: {ancestor}"
-                )
-            break
-    if explicit and any(path.glob("*.eval")):
-        raise LogLocationError(
-            "Inspect log location already contains a conflicting run identity; choose a new --log-dir"
-        )
-    return path
-
-
-def resolve_log_dir(
-    log_dir: Path | str | None = None, *, explicit: bool = False
-) -> Path:
-    """Create the validated local Inspect log directory for execution.
-
-    Args:
-        log_dir: Requested log path, or None to use the default.
-        explicit: Whether the caller explicitly supplied a log path.
-    """
-    path = locate_log_dir(log_dir, explicit=explicit)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 def independent_run_id(suite_id: str, mode: str) -> str:
@@ -133,7 +76,7 @@ def build_run_metadata(
     prompt_version: str,
     selected_model_ids: list[str] | tuple[str, ...] = (),
     effective_generation_defaults: dict[str, object] | None = None,
-    guardrails: dict[str, Any] | None = None,
+    max_samples: int | None = None,
     fixture_schema_version: str = "1.0",
     deterministic_output_policy: str | None = None,
 ) -> dict[str, object]:
@@ -147,7 +90,7 @@ def build_run_metadata(
         prompt_version: Version of the generation prompt.
         selected_model_ids: Models selected for generation.
         effective_generation_defaults: Settings to filter before recording in the log.
-        guardrails: Effective limits recorded for the run.
+        max_samples: Sample cap, or None if the run has no cap.
         fixture_schema_version: Schema version of the fixture assets.
         deterministic_output_policy: Local response policy, if used in check mode.
     """
@@ -165,7 +108,7 @@ def build_run_metadata(
         ),
         "prompt_version": prompt_version,
         "gmuse_project_revision": _project_revision(),
-        "guardrails": guardrails or {},
+        "max_samples": max_samples,
         "fixture_foundation_schema_version": fixture_schema_version,
     }
 
@@ -331,14 +274,11 @@ def _project_revision() -> str | None:
 __all__ = [
     "DEFAULT_INSPECT_LOG_DIR",
     "EVAL_SCHEMA_VERSION",
-    "LogLocationError",
     "RunSummary",
     "build_run_metadata",
     "build_sample_metadata",
     "independent_run_id",
     "json_metadata",
-    "locate_log_dir",
     "public_generation_defaults",
-    "resolve_log_dir",
     "summarize_results",
 ]

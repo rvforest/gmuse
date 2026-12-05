@@ -34,8 +34,6 @@ from .results import ResolvedCase, SuiteValidationResult
 from .validate import validate_assets, validate_suite
 from .run_plan import (
     EffectiveGenerationConfig,
-    EvalRun,
-    Guardrails,
     RunEntry,
     RunPlan,
     RunPlanError,
@@ -56,7 +54,6 @@ __all__ = [
     "EvalRubric",
     "EvalSuite",
     "EffectiveGenerationConfig",
-    "EvalRun",
     "FailureCondition",
     "FixtureFile",
     "FixtureHistoryCommit",
@@ -66,7 +63,6 @@ __all__ = [
     "ScoringProfile",
     "ReconstructedRepository",
     "ReconstructionError",
-    "Guardrails",
     "RunEntry",
     "RunPlan",
     "RunPlanError",

@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-try:  # pragma: no cover - exercised on Python 3.10
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover
-    import tomli as tomllib  # type: ignore[no-redef]
 
 from pydantic import BaseModel, ValidationError
 
@@ -73,7 +69,6 @@ class _RawDocument:
     """A parseable document retained until the requested graph is known."""
 
     path: Path
-    index: int
     data: dict[str, Any]
 
 
@@ -119,45 +114,33 @@ def discover_asset_files(evals_dir: Path | str, kind: str) -> list[Path]:
     return sorted(path for path in directory.glob("*.toml") if path.is_file())
 
 
-def _documents(data: dict[str, Any], kind: str) -> list[dict[str, Any]]:
-    """Accept a single-record document and a useful collection wrapper."""
-    wrapped = data.get(kind)
-    if wrapped is not None:
-        if not isinstance(wrapped, list) or not all(
-            isinstance(item, dict) for item in wrapped
-        ):
-            raise ValueError(f"top-level {kind} must be an array of tables")
-        return wrapped
-    return [data]
+def _read_document(path: Path) -> _RawDocument:
+    try:
+        with path.open("rb") as stream:
+            return _RawDocument(path, tomllib.load(stream))
+    except (OSError, ValueError) as error:
+        raise EvalLoadError(f"failed to parse {path}: {error}") from error
+
+
+def _build_model(kind: str, document: _RawDocument) -> BaseModel:
+    try:
+        return _ASSET_MODELS[kind].model_validate(document.data)
+    except ValidationError as error:
+        raise EvalLoadError(
+            f"invalid {kind[:-1]} in {document.path}: {error}"
+        ) from error
 
 
 def _load_kind(evals_dir: Path | str, kind: str) -> dict[str, Any]:
-    model_type = _ASSET_MODELS[kind]
     records: dict[str, Any] = {}
     for path in discover_asset_files(evals_dir, kind):
-        try:
-            with path.open("rb") as stream:
-                data = tomllib.load(stream)
-            if not isinstance(data, dict):
-                raise ValueError("document root must be a TOML table")
-            documents = _documents(data, kind)
-        except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
-            raise EvalLoadError(f"failed to parse {path}: {error}") from error
-
-        for index, document in enumerate(documents):
-            try:
-                model = model_type.model_validate(document)
-            except ValidationError as error:
-                suffix = f" document {index + 1}" if len(documents) > 1 else ""
-                raise EvalLoadError(
-                    f"invalid {kind[:-1]} in {path}{suffix}: {error}"
-                ) from error
-            record_id = getattr(model, "id", None)
-            if not isinstance(record_id, str):
-                raise EvalLoadError(f"missing stable id in {path}")
-            if record_id in records:
-                raise EvalLoadError(f"duplicate {kind[:-1]} id '{record_id}'")
-            records[record_id] = model
+        model = _build_model(kind, _read_document(path))
+        record_id = getattr(model, "id", None)
+        if not isinstance(record_id, str):
+            raise EvalLoadError(f"missing stable id in {path}")
+        if record_id in records:
+            raise EvalLoadError(f"duplicate {kind[:-1]} id '{record_id}'")
+        records[record_id] = model
     return records
 
 
@@ -167,22 +150,13 @@ def _discover_raw_catalog(evals_dir: Path | str) -> _RawCatalog:
     for kind in _ASSET_MODELS:
         kind_records: dict[str, _RawDocument] = {}
         for path in discover_asset_files(evals_dir, kind):
-            try:
-                with path.open("rb") as stream:
-                    data = tomllib.load(stream)
-                if not isinstance(data, dict):
-                    raise ValueError("document root must be a TOML table")
-                documents = _documents(data, kind)
-            except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
-                raise EvalLoadError(f"failed to parse {path}: {error}") from error
-
-            for index, document in enumerate(documents):
-                record_id = document.get("id")
-                if not isinstance(record_id, str):
-                    continue
-                if record_id in kind_records:
-                    raise EvalLoadError(f"duplicate {kind[:-1]} id '{record_id}'")
-                kind_records[record_id] = _RawDocument(path, index, document)
+            document = _read_document(path)
+            record_id = document.data.get("id")
+            if not isinstance(record_id, str):
+                continue
+            if record_id in kind_records:
+                raise EvalLoadError(f"duplicate {kind[:-1]} id '{record_id}'")
+            kind_records[record_id] = document
         records[kind] = kind_records
     return _RawCatalog(records)
 
@@ -192,14 +166,7 @@ def _build_raw_model(catalog: _RawCatalog, kind: str, record_id: str) -> Any:
     document = catalog.records[kind].get(record_id)
     if document is None:
         raise EvalLoadError(f"missing {kind[:-1]} '{record_id}'")
-    model_type = _ASSET_MODELS[kind]
-    try:
-        return model_type.model_validate(document.data)
-    except ValidationError as error:
-        suffix = f" document {document.index + 1}" if document.index else ""
-        raise EvalLoadError(
-            f"invalid {kind[:-1]} in {document.path}{suffix}: {error}"
-        ) from error
+    return _build_model(kind, document)
 
 
 def _try_build_raw_model(

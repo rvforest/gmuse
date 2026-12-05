@@ -1,10 +1,8 @@
 # Maintainer Evals Implementation Plan
 
-Status: planning guide for converting `requirements.md` into formal Speckit
-specifications.
-
-The formal specs for implemented eval tooling live under `specs/`. Proposed
-eval tooling specs live under `specs/draft/`.
+See the [fixture specification](../../../specs/009-eval-fixtures-and-suites/spec.md)
+for the asset foundation and the [maintainer guide](../../source/development/contributing.md#maintainer-eval-runner)
+for running and scoring evals.
 
 The eval system is maintainer-only tooling. It should not become part of the
 ordinary `gmuse msg` user workflow, should not require provider credentials in
@@ -64,8 +62,6 @@ Acceptance focus:
 
 ### 2. Production-Path Eval Runner
 
-Formal spec: `specs/010-eval-runner/`
-
 Goal: Run gmuse against validated fixtures using production generation behavior
 inside an Inspect task.
 
@@ -78,8 +74,7 @@ Includes:
 - Check mode that validates the suite, prints the run plan, executes the Inspect
   task with deterministic local output, writes Inspect logs, and makes no
   provider calls.
-- Live mode that requires explicit model selection, preflight display,
-  confirmation, and configured guardrails.
+- Live mode that requires an explicit model and a sample cap.
 - Capturing rendered prompt hashes, prompt size, estimated tokens, context
   metadata, validation outcomes, raw generated message, and operational errors.
 - Inspect log metadata for per-sample outputs.
@@ -100,31 +95,12 @@ Acceptance focus:
 - Deterministic checks classify format and `max_chars` failures consistently
   with gmuse validation.
 
-### 3. Live Run Guardrails
+### 3. Bounded Candidate Runs
 
-Formal spec: `specs/011-eval-live-budgeting-resume/`
-
-Goal: Make live maintainer eval runs explicit and bounded against runaway spend.
-
-Includes:
-
-- Run plan display before calls.
-- Interactive confirmation.
-- Non-interactive `--yes` mode that still requires guardrails.
-- Inspect/gmuse sample, token, cost, time, or concurrency limits.
-- Local Inspect logs.
-- Optional Inspect-backed rerun/resume behavior when simple and safe.
-
-Does not include:
-
-- Default CI automation.
-- Automatic retries or repair loops.
-
-Acceptance focus:
-
-- `--plan` never makes calls.
-- Missing or exceeded guardrails fail before calls.
-- Interrupted runs preserve readable Inspect logs.
+- Require an explicit model and positive sample cap for live generation.
+- Apply the cap to the full case, format, and model selection before work begins.
+- Run the production generation path serially and store each run in an Inspect log.
+- Repeat an interrupted run with the same inputs when fresh candidates are needed.
 
 ### 4. Judge And Scoring
 
@@ -140,34 +116,13 @@ deterministic checks and optionally judge curated synthetic evidence in Inspect.
 - Use the core synthetic suite to compare configurations on the same inputs and
   review close judgments by hand.
 
-### 5. Safety Comparison
+### 5. Compare Results
 
-Formal spec: `specs/draft/013-eval-baselines-comparison/`
+Compare configurations on matched cases and formats using the same judge and
+rubric. Inspect shows the hard failures, named quality ratings, and unscored
+samples in the scored logs. Review close judgments before choosing a configuration.
 
-Goal: Compare a candidate Inspect eval log against a reference Inspect eval log
-to determine whether an intended improvement introduced hard failures.
-
-Includes:
-
-- Reference-log versus candidate-log comparison.
-- Strict safety gate.
-- Pairwise case reporting.
-- Deterministic validation deltas.
-- New hard failure reporting.
-- Judge score and category deltas as evidence, not v1 gate criteria.
-- Warnings when suite, case, model, config, prompt version, judge version, or
-  schema versions differ.
-
-Does not include:
-
-- Named baseline promotion and custom baseline artifacts in v1.
-- Threshold-based subjective score gates.
-- Public recommendation pages.
-
-Acceptance focus:
-
-- New hard failures fail the strict safety gate.
-- Score-only movement is reported without failing the v1 gate.
+Automated regression comparisons are deferred.
 
 ### 6. Fixture Importer
 

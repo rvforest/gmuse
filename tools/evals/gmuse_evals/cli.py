@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
+from shlex import quote
 
 import typer
 from pydantic import ValidationError
@@ -14,9 +14,9 @@ from .inspect_runner import run_inspect_plan
 from .inspect_scorers import InspectScoringError, score_inspect_log
 from .judge import JudgeConfiguration
 from .load import EvalLoadError
-from .logs import LogLocationError, locate_log_dir, summarize_results
+from .logs import summarize_results
 from .models import SuiteComposition, ValidationIssue
-from .run_plan import Guardrails, RunPlanError, build_run_plan
+from .run_plan import RunPlanError, build_run_plan
 from .validate import validate_suite
 
 DEFAULT_LIVE_SAMPLE_LIMIT = 10
@@ -192,24 +192,10 @@ def run(
     limit_samples: int | None = typer.Option(
         None,
         "--limit-samples",
+        min=1,
         help=f"Maximum selected samples (live default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
     ),
-    limit_tokens: int | None = typer.Option(None, "--limit-tokens"),
-    limit_cost: float | None = typer.Option(None, "--limit-cost"),
-    limit_time: int | None = typer.Option(None, "--limit-time"),
-    concurrency: int | None = typer.Option(None, "--concurrency"),
     log_dir: Path | None = typer.Option(None, "--log-dir"),
-    plan_only: bool = typer.Option(
-        False,
-        "--plan",
-        help="Preview a live run without calling providers or writing logs.",
-    ),
-    yes: bool = typer.Option(False, "--yes", help="Confirm the displayed live plan."),
-    show_config: bool = typer.Option(
-        False,
-        "--show-config",
-        help="Show effective settings in check mode; live always shows them.",
-    ),
     preserve_debug: bool = typer.Option(False, "--preserve-debug"),
     strict_composition: bool = typer.Option(False, "--strict-composition"),
 ) -> None:
@@ -229,28 +215,18 @@ def run(
         temperature: Optional sampling temperature override.
         max_tokens: Optional maximum tokens per generation response.
         limit_samples: Sample cap override. Live execution defaults to ten.
-        limit_tokens: Legacy run-wide token limit. Supplying it is unsupported.
-        limit_cost: Legacy run-wide cost limit. Supplying it is unsupported.
-        limit_time: Legacy run-wide time limit. Supplying it is unsupported.
-        concurrency: Requested concurrency. The runner supports serial execution.
         log_dir: Optional destination directory for Inspect logs.
-        plan_only: Whether to preview the live selection without running it.
-        yes: Whether to confirm live execution without prompting.
-        show_config: Whether to display effective generation settings.
         preserve_debug: Whether to save temporary repositories and raw prompts.
         strict_composition: Whether to treat advisory composition shortfalls as errors.
 
     Raises:
-        typer.Exit: If preflight or execution fails, or the maintainer declines.
+        typer.Exit: If validation or execution fails.
 
     Example:
         Run ``python -m tools.evals.gmuse_evals run --mode check --suite smoke``.
     """
     if mode not in {"check", "live"}:
         typer.echo("Error: --mode must be one of: check, live.")
-        raise typer.Exit(code=2)
-    if plan_only and mode != "live":
-        typer.echo("Error: --plan is only valid with --mode live.")
         raise typer.Exit(code=2)
     if repository_instructions is not None:
         try:
@@ -276,13 +252,6 @@ def run(
     }
     if mode == "live" and limit_samples is None:
         limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
-    guardrails = Guardrails(
-        max_samples=limit_samples,
-        max_tokens=limit_tokens,
-        max_cost=limit_cost,
-        time_limit=limit_time,
-        concurrency=concurrency,
-    )
     try:
         validated = validate_suite(
             evals_dir,
@@ -295,39 +264,16 @@ def run(
             models=tuple(model),
             formats=(format,) if format else (),
             overrides=overrides,
-            guardrails=guardrails,
+            max_samples=limit_samples,
         )
     except (EvalLoadError, RunPlanError) as error:
         typer.echo(f"Error: {error}")
         raise typer.Exit(code=2) from error
 
-    if (
-        mode == "live"
-        and limit_samples is not None
-        and plan.planned_entries > limit_samples
-    ):
-        typer.echo(
-            f"Error: planned samples {plan.planned_entries} exceed --limit-samples {limit_samples}."
-        )
-        typer.echo("No provider calls were made.")
-        raise typer.Exit(code=2)
-
-    live_log_dir = None
-    if mode == "live":
-        try:
-            live_log_dir = locate_log_dir(log_dir, explicit=log_dir is not None)
-        except (LogLocationError, OSError, RuntimeError) as error:
-            typer.echo(f"Error: {error}")
-            raise typer.Exit(code=2) from error
-
     _warn_on_unpinned_inputs(evals_dir)
     typer.echo(f"Run mode: {mode}")
     typer.echo(f"Suite: {plan.suite_id}")
-    if mode == "live":
-        typer.echo(f"Suite revision: {plan.suite_version}")
-        typer.echo(f"Cases: {len(plan.selected_case_ids)}")
-    typer.echo(f"Planned entries: {plan.planned_entries}")
-    typer.echo(f"Selected cases: {', '.join(plan.selected_case_ids)}")
+    typer.echo(f"Selected entries: {len(plan.entries)}")
     if plan.capture_judge_evidence:
         typer.echo(
             "Judge evidence: synthetic diffs and context will be saved in the log"
@@ -337,36 +283,10 @@ def run(
             "Judge evidence unavailable: live scoring requires synthetic fixtures "
             "and any hints or repository instructions to come from the eval assets."
         )
-    formats = dict.fromkeys(entry.generation.format for entry in plan.entries)
-    typer.echo(f"Formats: {', '.join(formats)}")
     if plan.models:
         typer.echo(f"Models: {', '.join(plan.models)}")
-    if plan.guardrails.max_samples is not None:
-        typer.echo(f"Sample limit: {plan.guardrails.max_samples}")
-    if live_log_dir is not None:
-        typer.echo("Concurrency: 1")
-        typer.echo(f"Inspect log directory: {live_log_dir}")
-        confirmation = "plan_only" if plan_only else "--yes" if yes else "interactive"
-        typer.echo(f"Confirmation: {confirmation}")
-    if show_config or mode == "live":
-        for entry in plan.entries:
-            typer.echo(f"Entry {entry.entry_id}: {entry.generation.as_dict()}")
-    if plan_only:
+    else:
         typer.echo("Provider calls: 0")
-        return
-    if mode == "check":
-        typer.echo("Candidate kind: deterministic_check")
-        typer.echo("Provider calls: 0")
-    if mode == "live" and not yes:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            typer.echo(
-                "Error: non-interactive live runs require --yes. "
-                "Review the run with --plan before confirming."
-            )
-            raise typer.Exit(code=2)
-        if not typer.confirm("Proceed with live provider calls?", default=False):
-            typer.echo("Live eval cancelled. No provider calls were made.")
-            raise typer.Exit(code=0)
 
     try:
         execution = run_inspect_plan(
@@ -382,14 +302,17 @@ def run(
     ) or (str(execution.log_dir),)
     summary = summarize_results(
         list(execution.results),
-        planned_entries=plan.planned_entries,
+        planned_entries=len(plan.entries),
         log_locations=locations,
     )
-    typer.echo(f"Inspect log: {', '.join(locations)}")
+    typer.echo(f"Candidate Inspect log: {', '.join(locations)}")
     typer.echo(f"Completed entries: {summary.completed_entries}")
     typer.echo(f"Validation passed: {summary.validation_passed}")
     typer.echo(f"Validation failed: {summary.validation_failed}")
     typer.echo(f"Operational errors: {summary.operational_errors}")
+    typer.echo(
+        f"View candidates: uv run inspect view --log-dir {quote(str(execution.log_dir))}"
+    )
 
 
 @app.command("score")
@@ -451,12 +374,20 @@ def score(
         raise typer.Exit(code=2) from error
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
+    typer.echo(f"Source candidate log: {log.expanduser().resolve()}")
     typer.echo(f"Candidate samples: {summary.total}")
     label = "Scored" if judge is not None else "Deterministically scored"
     typer.echo(f"{label}: {summary.scored}")
     typer.echo(f"Hard failures: {summary.hard_failed}")
     typer.echo(f"Unscored: {summary.unscored}")
+    for sample_id, reason, detail in summary.unscored_samples:
+        suffix = f" — {' '.join(detail.splitlines())}" if detail else ""
+        typer.echo(f"  {sample_id}: {reason}{suffix}")
     if judge is not None:
         typer.echo(f"Judge requests: {summary.judge_requests}")
+        typer.echo(f"Rubric judgments: {summary.rubric_judgments}")
     else:
         typer.echo("Provider calls: 0")
+    typer.echo(
+        f"View scores: uv run inspect view --log-dir {quote(str(summary.destination.parent))}"
+    )

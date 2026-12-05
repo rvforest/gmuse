@@ -174,7 +174,7 @@ makes no model, judge, or network calls.
 
 Real and adapted fixtures record source-license evidence separately from
 maintainer redistribution review; this metadata check is not legal approval.
-All asset documents use schema `1.0`; supported SPDX expressions, absolute
+Put one asset in each TOML file. All asset documents use schema `1.0`; supported SPDX expressions, absolute
 HTTP(S) source/commit URLs, and `LicenseRef-*` values are checked during
 validation. License evidence paths must be safe and repository-relative. Safety
 fixtures must identify both an injection pattern and a location, and mark any
@@ -328,44 +328,27 @@ uv run python -m tools.evals.gmuse_evals score \
 ```
 
 The command makes zero provider calls and writes a separate Inspect log.
-Open the `gmuse_deterministic` score metadata for each sample to see its checks,
-hard gates, or unscored reason. Hard failures set usability to `unusable`.
-This workflow records objective checks and hard failure evidence.
+Open the task ending in `-checked` and choose a sample's **Scoring** tab to
+read its checks, hard failures, or unscored reason. A hard failure sets
+usability to `unusable`.
 
-Live runs require explicit model selection and use a sample cap covering the
-entire selected matrix. The cap defaults to 10. Preview the work with
-`--plan`:
+## Generate live candidates
+
+Select a model when opting into live generation. The sample cap defaults to 10.
 
 ```bash
 uv run python -m tools.evals.gmuse_evals run \
-  --mode live --suite smoke --model gpt-4.1-mini \
-  --plan
+  --mode live --suite smoke --model gpt-4.1-mini
 ```
 
-The preflight displays the suite revision, selected cases and models, planned
-entries, sample cap, privacy-safe effective settings for each entry, and log
-destination. `--plan` makes no provider calls and creates no live logs or
-results. For an actual run, omit `--plan`; the CLI displays the same plan before
-asking for confirmation. Both stdin and stdout must be TTYs for the prompt, or
-pass `--yes` for a non-interactive run.
+A sample is one case, format, and model. Selections above the cap fail before
+generation. The runner executes samples serially and uses `--max-tokens` as
+the per-response limit. Inspect writes a separate log for each run, so the
+same `--log-dir` can hold multiple runs. Rerunning starts a fresh candidate
+run.
 
-Execution is serial. Token, cost, and wall-clock run limits are rejected because
-Inspect cannot enforce them on gmuse's direct provider calls. Use
-`--limit-samples` to bound attempts and `--max-tokens` to cap each response;
-these do not promise a dollar budget. A sample cap smaller than the selected
-matrix fails before provider calls. Inspect's native retry cannot reconstruct
-gmuse's ephemeral task closure or verify staged-diff and rendered-prompt
-hashes, so safe reuse is deferred; an interrupted bounded run may generate
-completed entries again.
-
-Live execution is not wired into the default GitHub workflows. The optional
-local convenience command `uv run nox -s evals-check` runs only the offline
-smoke check with a temporary Inspect log directory. The mocked live preflight
-and confirmation scenarios can be run without credentials:
-
-```bash
-uv run pytest tests/integration/test_eval_live_guardrails.py tests/integration/test_eval_runner_live.py
-```
+The local `uv run nox -s evals-check` session runs the offline smoke suite.
+The live-run integration tests use mocked provider responses.
 
 ## Compare candidates with a rubric judge
 
@@ -384,7 +367,6 @@ the same format, then scores the saved candidates with a single judge.
 uv run python -m tools.evals.gmuse_evals run \
   --mode live --suite core --format conventional \
   --model gpt-4.1-mini --model gpt-4.1-nano \
-  --yes \
   --log-dir .gmuse-evals/compare/candidates
 
 uv run python -m tools.evals.gmuse_evals score \
@@ -396,16 +378,43 @@ uv run python -m tools.evals.gmuse_evals score \
 Live judging defaults to a cap of 10 samples. Use `--limit-samples` to
 change the cap for live generation or judging.
 
-Scoring opens the candidate log and writes another native Inspect log. The cap
-bounds the scorer to one LiteLLM call per eligible sample, with Inspect and
-LiteLLM retries disabled.
-Hard-gate failures and samples without valid evidence skip the judge. The
-scorer validates rubric responses and records provider and response failures
-as unscored outcomes.
-If judging is interrupted, rerun `score` against the same candidate log.
+Scoring writes a separate native Inspect log and allows one LiteLLM call per
+eligible sample. Both Inspect and LiteLLM retries are disabled. Deterministic
+hard failures skip the judge and count as hard failures. Missing or invalid
+evidence, judge request failures, and invalid judge responses leave samples
+unscored. The CLI lists unscored samples and gives the field and problem when
+a judge response fails validation. To rerun judging or try another judge,
+reuse the original candidate log and choose a fresh output path.
 
-The judged log contains the judge prompt and response. Keep it and the
-candidate log under the Git-ignored `.gmuse-evals/` directory. Open the scored
-log in Inspect and compare the `gmuse_judge` scores for the same case and
-format. Read the named rubric ratings alongside the hard failures and
-unscored counts. Hand-check close calls before choosing a configuration.
+Keep both logs under the Git-ignored `.gmuse-evals/` directory. The scored log
+contains the judge's prompt and response, including the synthetic evidence.
+
+## Inspect eval logs
+
+Both commands print the artifact path and the viewer command. To list the
+example's candidate and judged logs together, run
+`uv run inspect view --recursive --log-dir .gmuse-evals/compare`.
+Task names end in `-candidates`, `-checked`, or `-judged`. Scored tasks show the
+scoring time. Their `scoring.candidate_log` metadata records the source
+filename, run identifiers, and generation timestamps.
+
+- Open **Samples** on a scored task for the candidate answers, scoring
+  outcomes, usability, and applicable rubric ratings. The headline counts
+  samples that are unscored or have a hard failure. Open **All scoring** for
+  the hard failure count, rubric judgment count, and scoring coverage. The
+  rubric means are on the 1–4 scale and use the ratings available for each
+  dimension. Compare matched cases and formats.
+- Open a sample's **Scoring** tab for the rationales, deterministic checks,
+  and any unscored reason. **Messages** shows the candidate's saved commit
+  message. In a judged sample, **Transcript** contains the judge model call,
+  including the original response even if it violated the rubric schema.
+- The scored log's token totals include both stages when usage was reported.
+  **Models** shows available usage by model and role, including separate
+  candidate and judge totals when both stages use the same model. Older
+  candidate logs may lack provider usage. The task header shows Inspect's
+  orchestration model. The sample IDs and task description identify the
+  configured generation models, and the judged task identifies the judge.
+
+The sample's **Info → Metadata** retains `production_validation` and
+`staged_diff_digest`. For a run from a clean checkout with checked-in assets,
+the task's `gmuse_project_revision` identifies the source commit.

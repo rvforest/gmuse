@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from hashlib import sha256
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .deterministic_checks import run_deterministic_checks
 from .errors import classify_error
-from .inspect_adapter import stable_asset_digest
 from .judge import (
     JudgeConfiguration,
     JudgeResponseError,
@@ -37,6 +37,30 @@ _SOURCE_SAMPLE_FIELDS = (
     "prompt_hash",
     "prompt_sha256",
 )
+
+
+def stable_asset_digest(asset: BaseModel) -> str:
+    """Hash a model's canonical JSON representation.
+
+    Args:
+        asset: A validated profile or rubric model.
+
+    Returns:
+        Lowercase SHA-256 digest of sorted, compact JSON.
+
+    Example:
+        >>> class Asset(BaseModel):
+        ...     value: str
+        >>> len(stable_asset_digest(Asset(value="one")))
+        64
+    """
+    payload = json.dumps(
+        asset.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return sha256(payload).hexdigest()
 
 
 def _matches_case(sample: Mapping[str, object], case: ResolvedCase) -> bool:
@@ -176,13 +200,18 @@ def score_deterministic(
     return record
 
 
-def _judge_failure(record: dict[str, Any], reason: str) -> None:
+def _judge_failure(
+    record: dict[str, Any], reason: str, detail: str | None = None
+) -> None:
+    operational_error = {"category": reason}
+    if detail is not None:
+        operational_error["detail"] = detail
     record.update(
         scoring_status="unscored",
         unscored_reason=reason,
         judge_status="failed",
         operational_errors=[reason],
-        judge_operational_error={"category": reason},
+        judge_operational_error=operational_error,
     )
 
 
@@ -258,15 +287,21 @@ async def score_with_judge(
     except Exception as error:
         _judge_failure(record, classify_error(error).category)
         return
+    stop_detail = (
+        "The judge reached its response token limit."
+        if output.stop_reason == "max_tokens"
+        else None
+    )
     if not output.completion.strip():
-        _judge_failure(record, "empty_response")
+        _judge_failure(record, "empty_response", stop_detail)
         return
     try:
         result = parse_judge_response(
             output.completion, style_context_applicable=prompt.style_context_applicable
         )
-    except JudgeResponseError:
-        _judge_failure(record, "judge_parse_error")
+    except JudgeResponseError as error:
+        detail = f"{stop_detail}\n{error}" if stop_detail else str(error)
+        _judge_failure(record, "judge_parse_error", detail)
         return
     record["hard_failure_gates"].extend(
         {

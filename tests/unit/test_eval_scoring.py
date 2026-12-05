@@ -1,17 +1,49 @@
-"""Tests for scoring recorded candidate metadata without a judge."""
+"""Tests for deterministic scoring and validation of judge responses."""
 
+import json
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
-from tools.evals.gmuse_evals.inspect_adapter import stable_asset_digest
+from tools.evals.gmuse_evals.judge import JudgeResponseError, parse_judge_response
 from tools.evals.gmuse_evals.logs import build_run_metadata, build_sample_metadata
 from tools.evals.gmuse_evals.results import ResolvedCase
-from tools.evals.gmuse_evals.scoring import score_deterministic
+from tools.evals.gmuse_evals.scoring import score_deterministic, stable_asset_digest
 from tools.evals.gmuse_evals.validate import validate_suite
 
 ASSETS = Path(__file__).resolve().parents[2] / "evals"
+
+
+def test_judge_response_diagnostics_keep_the_schema_strict() -> None:
+    valid = {
+        "judge_output_schema_version": 1,
+        "scores": {"accuracy": 4, "message_quality": 3, "style_context_fit": 4},
+        "usability": "usable",
+        "hard_failure_findings": [],
+        "quality_errors": [],
+        "rationales": {
+            "accuracy": "Accurate.",
+            "message_quality": "Clear.",
+            "style_context_fit": "Fits the context.",
+            "usability": "Ready to use.",
+        },
+    }
+    with pytest.raises(
+        JudgeResponseError, match="scores.style_context_fit must be JSON null"
+    ):
+        parse_judge_response(json.dumps(valid), style_context_applicable=False)
+
+    extra_field = {**valid, "model-supplied-field-name": "model-supplied-value"}
+    with pytest.raises(JudgeResponseError, match="response — Extra inputs") as caught:
+        parse_judge_response(json.dumps(extra_field), style_context_applicable=True)
+    assert "model-supplied" not in str(caught.value)
+
+    with pytest.raises(JudgeResponseError, match="Duplicate JSON field"):
+        parse_judge_response(
+            '{"usability":"usable","usability":"unusable"}',
+            style_context_applicable=True,
+        )
 
 
 @pytest.fixture

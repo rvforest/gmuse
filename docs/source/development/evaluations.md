@@ -124,21 +124,18 @@ and system keyring resolver as production generation. They do not contact the
 provider, so rejected or expired credentials are detected during execution.
 Preflight failures print remediation and create no `.eval` log.
 
-Once execution starts, logs retain successful candidates and partial scoring
-results. Runtime failures appear in Inspect's native Errors view; judge failures
-also retain an unscored rubric record. Terminal diagnostics identify affected
-models or samples and group repeated causes. Provider exception bodies are
-replaced with classified guidance to keep credentials out of diagnostics.
+Inspect records successful candidates alongside sample failures. Runtime
+failures appear in its native Errors view; judge failures also retain an
+unscored rubric record. Terminal diagnostics identify affected models and group
+repeated causes. Provider exception bodies are replaced with classified guidance
+to keep credentials out of diagnostics.
 
-Authentication, rate limits, connection failures, and provider outages stop
-further requests to that model for the current run. Other candidate models
-continue. A reconstruction failure skips later entries sharing that fixture.
-Timeouts, context limits, empty responses, and malformed judge responses affect
-one sample, so independent samples continue. Concurrent judge requests already
-in flight may finish after a shared failure; later samples skip the judge once
-the failure is known. There are no automatic retries; rerun
-after addressing the reported cause. Native errors for skipped entries explain
-why no request was made.
+A sample failure does not stop other selected samples. Requests may repeat a
+provider or fixture failure for later samples. There are no automatic retries;
+rerun after addressing the reported cause.
+
+Scoring publishes a new log after Inspect finishes processing the samples.
+A framework failure aborts scoring without publishing a new scored log.
 
 ## Exit codes
 
@@ -165,7 +162,7 @@ An execution failure or unscored sample returns `1` even when other candidates
 fail output checks. Otherwise, required output failures return `3`, and a
 completed evaluation without those failures returns `0`.
 
-Successful partial results remain in the saved logs after an execution failure.
+Successful sample results remain alongside ordinary sample failures in saved logs.
 Preflight failures do not create an evaluation log. The source candidate log is
 preserved when scoring writes a separate output log.
 

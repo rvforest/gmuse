@@ -164,9 +164,6 @@ def _text_category(text: str) -> ErrorCategory:
 __all__ = ["ErrorCategory", "OperationalError", "classify_error"]
 
 
-SHARED_FAILURES = {"authentication", "rate_limit", "network", "provider_unavailable"}
-
-
 def failure_guidance(category: str) -> str:
     """Return credential-safe cause and remediation for an operational category."""
     return {

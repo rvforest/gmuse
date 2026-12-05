@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from .errors import SHARED_FAILURES, failure_guidance
+from .errors import failure_guidance
 from .preflight import PreflightError, check_model, check_directory
 from .judge import JudgeConfiguration
 from .logs import EVAL_SCHEMA_VERSION
@@ -42,11 +42,7 @@ _UNSCORED_DETAILS = {
 
 
 class InspectScoringError(ValueError):
-    """A saved Inspect run or output location cannot be used for scoring."""
-
-
-class InspectScoringExecutionError(InspectScoringError):
-    """Scoring started but the framework or output publication failed."""
+    """A candidate log cannot be scored or its results cannot be written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,37 +230,16 @@ def _attach_scores(
     )
 
     run_metadata = log.metadata or {}
-    blocked: str | None = None
 
     @scorer(metrics=[results_metric(judge is not None)], name=name)
     def gmuse_score() -> Scorer:
         async def score_sample(state: TaskState, target: Target) -> Score:
-            nonlocal blocked
             sample = state.metadata
             case_id = sample.get("case_id")
             case = cases.get(case_id) if isinstance(case_id, str) else None
             record = score_deterministic(sample, run_metadata, case)
             if judge is not None:
-                if blocked is None:
-                    await score_with_judge(record, sample, case, judge)
-                    if record.get("unscored_reason") in SHARED_FAILURES:
-                        blocked = record["unscored_reason"]
-                elif (
-                    record["scoring_status"] != "unscored"
-                    and not record["hard_failure_gates"]
-                ):
-                    from .scoring import _judge_failure
-
-                    record.update(
-                        scoring_mode="judge",
-                        judge_configuration=judge.model_dump(mode="json"),
-                    )
-                    _judge_failure(
-                        record,
-                        blocked,
-                        "Skipped after a shared judge failure. "
-                        + failure_guidance(blocked),
-                    )
+                await score_with_judge(record, sample, case, judge)
             message = sample.get("generated_message")
             return _native_score(record, message if isinstance(message, str) else None)
 
@@ -321,7 +296,7 @@ def _attach_scores(
             copy=False,
         )
     except Exception as error:
-        raise InspectScoringExecutionError(
+        raise InspectScoringError(
             "Could not score the recorded candidate samples. Check Inspect and output permissions."
         ) from error
 
@@ -416,9 +391,7 @@ def _publish(log: EvalLog, destination: Path) -> None:
     except FileExistsError as error:
         raise InspectScoringError("The scored log already exists.") from error
     except Exception as error:
-        raise InspectScoringExecutionError(
-            "Cannot write the scored Inspect log."
-        ) from error
+        raise InspectScoringError("Cannot write the scored Inspect log.") from error
 
 
 def _summary(
@@ -544,14 +517,7 @@ def score_inspect_log(
     # source uses a different UTC offset or the system clock has moved back.
     started_at = _latest_timestamp(log.stats.completed_at)
     with _reserve_destination(destination):
-        try:
-            scored = _attach_scores(log, cases, name, judge)
-        except InspectScoringExecutionError:
-            # Native scoring mutates this log. Preserve any attached scores if
-            # framework execution fails after some samples completed.
-            _mark_scored_log(log, source, judge, started_at)
-            _publish(log, destination)
-            raise
+        scored = _attach_scores(log, cases, name, judge)
         if judge is not None:
             _add_judge_usage(scored, judge)
         from inspect_ai.log import EvalError

@@ -45,16 +45,13 @@ def test_fixture_scope_survives_subprocess_cause():
 @pytest.mark.parametrize(
     "token_count", ["15002", "150000", "4290", "5020", "5030", "500"]
 )
-def test_context_token_counts_are_not_shared_provider_failures(token_count):
-    from tools.evals.gmuse_evals.errors import SHARED_FAILURES
-
+def test_context_token_counts_are_classified_as_context_limits(token_count):
     error = classify_error(
         RuntimeError(
             f"maximum context length is 4096 tokens, but your messages resulted in {token_count} tokens"
         )
     )
     assert error.category == "context_length"
-    assert error.category not in SHARED_FAILURES
 
 
 @pytest.mark.parametrize(

@@ -285,7 +285,9 @@ async def score_with_judge(
             ),
         )
     except Exception as error:
-        _judge_failure(record, classify_error(error).category)
+        _judge_failure(
+            record, classify_error(error).category, classify_error(error).message
+        )
         return
     stop_detail = (
         "The judge reached its response token limit."

@@ -238,7 +238,15 @@ def execute_entry(
                     entry_id=entry.entry_id,
                     case_id=entry.case_id,
                     message=attempt.message,
-                    validation=attempt.validation,
+                    validation=(
+                        ValidationOutcome(
+                            valid=False,
+                            category="operational",
+                            message=operational.message,
+                        )
+                        if operational
+                        else attempt.validation
+                    ),
                     operational_error=operational,
                     prompt=attempt.prompt,
                     context=attempt.context,
@@ -256,7 +264,7 @@ def execute_entry(
             case_id=entry.case_id,
             message=None,
             validation=ValidationOutcome(
-                valid=False, category="operational", message=str(error)
+                valid=False, category="operational", message=operational.message
             ),
             operational_error=operational,
             prompt=_empty_prompt(),
@@ -273,7 +281,10 @@ def _attempt_operational_error(
     """Classify an attempt error while preserving its separate channel."""
     if attempt.operational_error is None:
         return None
-    return classify_error(RuntimeError(attempt.operational_error.message))
+    return classify_error(
+        attempt.operational_error.exception
+        or RuntimeError(attempt.operational_error.message)
+    )
 
 
 def _raw_prompt_for_context(attempt: GenerationAttemptResult, entry: RunEntry) -> str:

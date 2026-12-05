@@ -17,6 +17,7 @@ ErrorCategory = Literal[
     "rate_limit",
     "timeout",
     "network",
+    "provider_unavailable",
     "context_length",
     "empty_response",
     "fixture_setup",
@@ -41,12 +42,32 @@ class OperationalError:
         }
 
 
+class OperationalFailure(RuntimeError):
+    """A safe exception for native framework error events."""
+
+    def __init__(self, error: OperationalError) -> None:
+        """Keep the classified cause without retaining provider exception text."""
+        super().__init__(error.message)
+        self.error = error
+
+
 def classify_error(error: BaseException) -> OperationalError:
     """Translate provider and fixture failures into deterministic categories.
 
     Args:
         error: Exception raised during fixture setup or candidate generation.
     """
+    if isinstance(error, OperationalFailure):
+        return error.error
+    if (
+        isinstance(error, (NoStagedChangesError, NotAGitRepositoryError))
+        or type(error).__name__ == "ReconstructionError"
+    ):
+        return OperationalError(
+            "fixture_setup", failure_guidance("fixture_setup"), type(error).__name__
+        )
+    if error.__cause__ is not None:
+        return classify_error(error.__cause__)
     text = str(error).lower()
     name = type(error).__name__
     if isinstance(error, (CredentialError,)) or any(
@@ -62,6 +83,18 @@ def classify_error(error: BaseException) -> OperationalError:
     elif isinstance(error, TimeoutError) or "timeout" in text or "timed out" in text:
         category = "timeout"
     elif any(
+        marker in text
+        for marker in (
+            "503",
+            "502",
+            "500",
+            "service unavailable",
+            "overloaded",
+            "outage",
+        )
+    ):
+        category = "provider_unavailable"
+    elif any(
         marker in text for marker in ("network", "connection", "dns", "unreachable")
     ):
         category = "network"
@@ -75,13 +108,35 @@ def classify_error(error: BaseException) -> OperationalError:
     elif (
         isinstance(error, (NoStagedChangesError, NotAGitRepositoryError))
         or "fixture" in text
+        or name == "ReconstructionError"
     ):
         category = "fixture_setup"
     elif isinstance(error, LLMError) and "empty" in text:
         category = "empty_response"
     else:
         category = "unknown"
-    return OperationalError(category, str(error), name)
+    return OperationalError(category, failure_guidance(category), name)
 
 
 __all__ = ["ErrorCategory", "OperationalError", "classify_error"]
+
+
+SHARED_FAILURES = {"authentication", "rate_limit", "network", "provider_unavailable"}
+
+
+def failure_guidance(category: str) -> str:
+    """Return credential-safe cause and remediation for an operational category."""
+    return {
+        "authentication": "Credentials missing or rejected. Check gmuse auth status and provider credentials.",
+        "rate_limit": "Provider rate limit reached. Wait for quota recovery or reduce request volume.",
+        "timeout": "Request timed out. Check connectivity and provider latency before retrying.",
+        "network": "Provider connection failed. Check connectivity and provider status.",
+        "provider_unavailable": "Provider unavailable. Check provider status and retry later.",
+        "context_length": "Provider context limit exceeded. Reduce diff or context size.",
+        "empty_response": "Provider returned an empty response. Check model support and retry.",
+        "fixture_setup": "Fixture reconstruction failed. Validate the suite and check Git availability.",
+        "judge_parse_error": "Judge response failed rubric validation. Review the judge transcript and token limit.",
+    }.get(
+        category,
+        "Execution failed. Check model configuration and local assets before retrying.",
+    )

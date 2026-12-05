@@ -6,7 +6,7 @@ Thank you for your interest in contributing to gmuse! This guide outlines projec
 
 ### Prerequisites
 
-- Python 3.11 or higher
+- Python 3.11.5 or higher
 - Git
 - A GitHub account
 

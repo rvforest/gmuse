@@ -148,7 +148,7 @@ def test_judge_saved_curated_comparison(
     assert not requests and not destination.exists()
 
     result = runner.invoke(app, args)
-    assert result.exit_code == 0, (result.output, result.exception)
+    assert result.exit_code == 1, (result.output, result.exception)
     assert "Judge requests: 7" in result.output
     assert "Unscored: 3" in result.output
     assert "Hard failures: 2" in result.output
@@ -323,7 +323,7 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
             "2",
         ],
     )
-    assert result.exit_code == 0, (result.output, result.exception)
+    assert result.exit_code == 1, (result.output, result.exception)
     assert "rationales.usability" in result.output and "Field required" in result.output
     assert "Rubric judgments: 1" in result.output
     assert "View scores: uv run inspect view" in result.output
@@ -413,7 +413,7 @@ def test_live_run_omits_evidence_with_runtime_text(
             str(instructions),
         ],
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 3, result.output
     assert "Judge evidence unavailable" in result.output
     (candidate_log,) = log_dir.glob("*.eval")
     log = read_eval_log(str(candidate_log))

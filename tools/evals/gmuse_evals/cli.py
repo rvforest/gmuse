@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Sequence
+from collections import Counter
 from pathlib import Path
 from shlex import quote
 
 import typer
 from pydantic import ValidationError
 
+from .errors import failure_guidance
 from .inspect_runner import run_inspect_plan
-from .inspect_scorers import InspectScoringError, score_inspect_log
+from .inspect_scorers import (
+    InspectScoringError,
+    InspectScoringExecutionError,
+    score_inspect_log,
+)
+from .preflight import PreflightError
 from .judge import JudgeConfiguration
 from .load import EvalLoadError
 from .logs import summarize_results
@@ -292,9 +299,15 @@ def run(
         execution = run_inspect_plan(
             plan, log_dir=log_dir, preserve_debug=preserve_debug
         )
-    except (OSError, RuntimeError, ValueError) as error:
+    except (PreflightError, ImportError) as error:
         typer.echo(f"Error: {error}")
         raise typer.Exit(code=2) from error
+    except (OSError, RuntimeError, ValueError) as error:
+        typer.echo(
+            "Execution failed. Check output permissions and Inspect logs for partial results."
+        )
+        typer.echo(f"Inspect log directory: {log_dir or '.gmuse-evals/inspect'}")
+        raise typer.Exit(code=1) from error
     locations = tuple(
         str(getattr(log, "location", ""))
         for log in execution.logs
@@ -313,6 +326,27 @@ def run(
     typer.echo(
         f"View candidates: uv run inspect view --log-dir {quote(str(execution.log_dir))}"
     )
+
+    failures = Counter(
+        (
+            str(item.get("candidate_model", "deterministic-check")),
+            str(error.get("category", "unknown")),
+        )
+        for item in execution.results
+        if isinstance(error := item.get("operational_error"), dict)
+    )
+    for (affected_model, category), count in failures.items():
+        typer.echo(
+            f"{affected_model}: {category} ({count} entries). {failure_guidance(category)}"
+        )
+    if (
+        summary.operational_errors
+        or summary.completed_entries < len(plan.entries)
+        or any(getattr(log, "status", "success") != "success" for log in execution.logs)
+    ):
+        raise typer.Exit(code=1)
+    if summary.validation_failed:
+        raise typer.Exit(code=3)
 
 
 @app.command("score")
@@ -371,7 +405,9 @@ def score(
             else str(error)
         )
         typer.echo(f"Error: {message}", err=True)
-        raise typer.Exit(code=2) from error
+        raise typer.Exit(
+            code=1 if isinstance(error, InspectScoringExecutionError) else 2
+        ) from error
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
     typer.echo(f"Source candidate log: {log.expanduser().resolve()}")
@@ -383,6 +419,11 @@ def score(
     for sample_id, reason, detail in summary.unscored_samples:
         suffix = f" — {' '.join(detail.splitlines())}" if detail else ""
         typer.echo(f"  {sample_id}: {reason}{suffix}")
+    counts = Counter(reason for _, reason, _ in summary.unscored_samples)
+    for reason, count in counts.items():
+        typer.echo(
+            f"{judge_model or 'Saved candidates'}: {reason} ({count} samples). {failure_guidance(reason)}"
+        )
     if judge is not None:
         typer.echo(f"Judge requests: {summary.judge_requests}")
         typer.echo(f"Rubric judgments: {summary.rubric_judgments}")
@@ -391,3 +432,24 @@ def score(
     typer.echo(
         f"View scores: uv run inspect view --log-dir {quote(str(summary.destination.parent))}"
     )
+
+    if summary.unscored:
+        operational = {
+            "authentication",
+            "rate_limit",
+            "timeout",
+            "network",
+            "provider_unavailable",
+            "unknown",
+            "context_length",
+            "empty_response",
+            "judge_parse_error",
+            "candidate_operational_failure",
+        }
+        raise typer.Exit(
+            code=1
+            if any(reason in operational for _, reason, _ in summary.unscored_samples)
+            else 4
+        )
+    if summary.hard_failed:
+        raise typer.Exit(code=3)

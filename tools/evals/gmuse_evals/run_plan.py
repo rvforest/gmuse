@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import math
 from typing import Any, Literal
 
 from gmuse.config import DEFAULTS
@@ -185,7 +186,7 @@ def _effective_config(
             return overrides[key]
         return default
 
-    return EffectiveGenerationConfig(
+    config = EffectiveGenerationConfig(
         format=str(value("format", format_name)),
         history_depth=int(
             value(
@@ -207,6 +208,16 @@ def _effective_config(
         max_diff_bytes=int(value("max_diff_bytes", DEFAULTS["max_diff_bytes"])),
         timeout=int(value("timeout", DEFAULTS["timeout"])),
     )
+
+    if not 0 <= config.history_depth <= 50:
+        raise RunPlanError("history_depth must be between 0 and 50")
+    if not math.isfinite(config.temperature) or not 0 <= config.temperature <= 2:
+        raise RunPlanError("temperature must be between 0 and 2")
+    if config.max_tokens <= 0 or config.max_diff_bytes <= 0 or config.timeout <= 0:
+        raise RunPlanError("max_tokens, max_diff_bytes, and timeout must be positive")
+    if config.max_chars is not None and config.max_chars <= 0:
+        raise RunPlanError("max_chars must be positive")
+    return config
 
 
 def _entry_id(case_id: str, format_name: str, model: str | None) -> str:
@@ -267,6 +278,8 @@ def build_run_plan(
         raise RunPlanError("--limit-samples is required with --mode live")
     if max_samples is not None and max_samples < 1:
         raise RunPlanError("--limit-samples must be greater than zero")
+    if any(not model.strip() for model in models) or len(set(models)) != len(models):
+        raise RunPlanError("model identifiers must be nonempty and unique")
     resolved_overrides = dict(overrides or {})
     capture_judge_evidence = (
         mode == "live"

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import asyncio
+from hashlib import sha256
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -12,6 +14,8 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .errors import SHARED_FAILURES, failure_guidance
+from .preflight import PreflightError, check_model, check_directory
 from .judge import JudgeConfiguration
 from .logs import EVAL_SCHEMA_VERSION
 from .results import ResolvedCase
@@ -41,6 +45,10 @@ _UNSCORED_DETAILS = {
 
 class InspectScoringError(ValueError):
     """A saved Inspect run or output location cannot be used for scoring."""
+
+
+class InspectScoringExecutionError(InspectScoringError):
+    """Scoring started but the framework or output publication failed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,16 +236,39 @@ def _attach_scores(
     )
 
     run_metadata = log.metadata or {}
+    blocked: str | None = None
+    judge_lock = asyncio.Lock()
 
     @scorer(metrics=[results_metric(judge is not None)], name=name)
     def gmuse_score() -> Scorer:
         async def score_sample(state: TaskState, target: Target) -> Score:
+            nonlocal blocked
             sample = state.metadata
             case_id = sample.get("case_id")
             case = cases.get(case_id) if isinstance(case_id, str) else None
             record = score_deterministic(sample, run_metadata, case)
             if judge is not None:
-                await score_with_judge(record, sample, case, judge)
+                async with judge_lock:
+                    if blocked is None:
+                        await score_with_judge(record, sample, case, judge)
+                        if record.get("unscored_reason") in SHARED_FAILURES:
+                            blocked = record["unscored_reason"]
+                    elif (
+                        record["scoring_status"] != "unscored"
+                        and not record["hard_failure_gates"]
+                    ):
+                        from .scoring import _judge_failure
+
+                        record.update(
+                            scoring_mode="judge",
+                            judge_configuration=judge.model_dump(mode="json"),
+                        )
+                        _judge_failure(
+                            record,
+                            blocked,
+                            "Skipped after a shared judge failure. "
+                            + failure_guidance(blocked),
+                        )
             message = sample.get("generated_message")
             return _native_score(record, message if isinstance(message, str) else None)
 
@@ -294,8 +325,8 @@ def _attach_scores(
             copy=False,
         )
     except Exception as error:
-        raise InspectScoringError(
-            "Could not score the recorded candidate samples."
+        raise InspectScoringExecutionError(
+            "Could not score the recorded candidate samples. Check Inspect and output permissions."
         ) from error
 
 
@@ -356,7 +387,7 @@ def _mark_scored_log(
     log.eval.task_id = uuid4().hex
     log.eval.created = started_at
     log.stats.started_at = started_at
-    log.stats.completed_at = datetime.now(timezone.utc).isoformat()
+    log.stats.completed_at = max(started_at, datetime.now(timezone.utc).isoformat())
 
 
 def _publish(log: EvalLog, destination: Path) -> None:
@@ -371,7 +402,9 @@ def _publish(log: EvalLog, destination: Path) -> None:
     except FileExistsError as error:
         raise InspectScoringError("The scored log already exists.") from error
     except Exception as error:
-        raise InspectScoringError("Cannot write the scored Inspect log.") from error
+        raise InspectScoringExecutionError(
+            "Cannot write the scored Inspect log."
+        ) from error
 
 
 def _summary(
@@ -405,6 +438,52 @@ def _summary(
             if record["unscored_reason"] is not None
         ),
     )
+
+
+def _preflight_samples(
+    log: EvalLog, cases: dict[str, ResolvedCase], judge: JudgeConfiguration | None
+) -> None:
+    """Reject locally verifiable asset and evidence failures before scoring."""
+    from .scoring_evidence import JUDGE_EVIDENCE_KEY, JudgeEvidence
+
+    for sample in log.samples or []:
+        metadata = sample.metadata or {}
+        record = score_deterministic(
+            metadata,
+            log.metadata or {},
+            cases.get(str(metadata.get("case_id", ""))),
+        )
+        if record["unscored_reason"] in {
+            "case_assets_unavailable",
+            "incompatible_case_assets",
+            "missing_production_validation",
+            "invalid_max_chars",
+        }:
+            raise InspectScoringError(
+                "Candidate assets or metadata are incompatible. Regenerate candidates with the current assets."
+            )
+        if (
+            judge is not None
+            and record["scoring_status"] == "scored"
+            and not record["hard_failure_gates"]
+        ):
+            try:
+                evidence = JudgeEvidence.model_validate(
+                    metadata.get(JUDGE_EVIDENCE_KEY), strict=True
+                )
+                case = cases[str(metadata["case_id"])]
+                if (
+                    sha256(evidence.staged_diff.encode("utf-8")).hexdigest()
+                    != case.fixture.expected_staged_diff_sha256
+                    or metadata.get("format") not in case.case.formats
+                ):
+                    raise ValueError(
+                        "Judge evidence differs from the selected fixture."
+                    )
+            except ValueError as error:
+                raise InspectScoringError(
+                    "Invalid judge evidence. Regenerate candidates with the current runner."
+                ) from error
 
 
 def score_inspect_log(
@@ -450,12 +529,46 @@ def score_inspect_log(
                 "with hints and repository instructions from the eval assets. "
                 "This log can be scored offline."
             )
+        try:
+            check_model(judge.model, judge.timeout)
+        except PreflightError as error:
+            raise InspectScoringError(str(error)) from error
         name = JUDGE_SCORER_NAME
+    _preflight_samples(log, cases, judge)
+    try:
+        check_directory(destination.parent)
+    except PreflightError as error:
+        raise InspectScoringError(str(error)) from error
     with _reserve_destination(destination):
-        started_at = datetime.now(timezone.utc).isoformat()
-        scored = _attach_scores(log, cases, name, judge)
+        # Keep stage ordering meaningful even if the system clock moves back.
+        started_at = max(
+            datetime.now(timezone.utc).isoformat(), log.stats.completed_at or ""
+        )
+        try:
+            scored = _attach_scores(log, cases, name, judge)
+        except InspectScoringExecutionError:
+            # Native scoring mutates this log. Preserve any attached scores if
+            # framework execution fails after some samples completed.
+            _mark_scored_log(log, source, judge, started_at)
+            _publish(log, destination)
+            raise
         if judge is not None:
             _add_judge_usage(scored, judge)
+        from inspect_ai.log import EvalError
+
+        for sample in scored.samples or []:
+            record = (
+                (sample.scores[name].metadata or {})
+                if sample.scores and name in sample.scores
+                else {}
+            )
+            if failure := record.get("judge_operational_error"):
+                category = failure["category"]
+                # Native viewer Errors remain visible alongside unscored rubric records.
+                message = failure_guidance(category)
+                sample.error = EvalError(
+                    message=message, traceback=message, traceback_ansi=message
+                )
         _mark_scored_log(scored, source, judge, started_at)
         _publish(scored, destination)
     return _summary(scored, name, destination)

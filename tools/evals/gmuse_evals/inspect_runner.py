@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from gmuse.commit import ResponseGenerator
 
+from .errors import SHARED_FAILURES
+from .preflight import check_directory, check_model
 from .execution import CaseExecutionResult, execute_entry
 from .logs import DEFAULT_INSPECT_LOG_DIR, build_run_metadata
 from .run_plan import RunPlan
@@ -97,6 +99,8 @@ def build_task(
     from .inspect_usage import to_inspect_usage
 
     entries = {entry.entry_id: entry for entry in plan.entries}
+    blocked: dict[str | None, str] = {}
+    blocked_fixtures: set[str] = set()
     collected = result_sink if result_sink is not None else []
 
     @solver
@@ -104,6 +108,19 @@ def build_task(
         async def solve(state: Any, _generate: Any) -> Any:
             entry_id = str(state.sample_id)
             entry = entries[entry_id]
+            if entry.model in blocked or entry.fixture.id in blocked_fixtures:
+                category = blocked.get(entry.model, "fixture_setup")
+                metadata: dict[str, object] = {
+                    "entry_id": entry_id,
+                    "candidate_model": entry.model,
+                    "operational_error": {
+                        "category": category,
+                        "message": "Skipped after a shared execution failure.",
+                    },
+                }
+                collected.append(metadata)
+                state.metadata.update(metadata)
+                raise RuntimeError("Skipped after a shared execution failure.")
             result: CaseExecutionResult = execute_entry(
                 entry,
                 preserve_debug=preserve_debug,
@@ -138,6 +155,12 @@ def build_task(
                 # The production prompt stays private. Show the saved response in
                 # Messages as well as the sample's native ModelOutput.
                 state.messages.append(state.output.choices[0].message)
+            if result.operational_error is not None:
+                if result.operational_error.category == "fixture_setup":
+                    blocked_fixtures.add(entry.fixture.id)
+                if result.operational_error.category in SHARED_FAILURES:
+                    blocked[entry.model] = result.operational_error.category
+                raise RuntimeError(result.operational_error.message)
             return state
 
         return solve
@@ -236,7 +259,12 @@ def run_inspect_plan(
         .expanduser()
         .resolve()
     )
-    resolved_log_dir.mkdir(parents=True, exist_ok=True)
+    check_directory(resolved_log_dir)
+    if plan.mode == "live" and response_generator is None:
+        for model in plan.models:
+            check_model(model)
+    if preserve_debug:
+        check_directory(_debug_directory(resolved_log_dir))
     results: list[dict[str, object]] = []
     task = build_task(
         plan,

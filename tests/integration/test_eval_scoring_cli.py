@@ -50,7 +50,7 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     result = runner.invoke(
         app, ["score", "--log", str(legacy_path), "--output", str(unscored_path)]
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 4, result.output
     assert "Unscored: 5" in result.output
     unscored = read_eval_log(unscored_path)
     assert unscored.eval.task == "gmuse-smoke-check-checked"

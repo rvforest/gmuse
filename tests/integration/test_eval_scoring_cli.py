@@ -9,6 +9,7 @@ from typing import Self
 import pytest
 
 from inspect_ai.log import read_eval_log, write_eval_log
+from click import unstyle
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals.cli import app
@@ -18,7 +19,7 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     runner = CliRunner()
     log_dir = tmp_path / "source"
     run = runner.invoke(app, ["run", "--mode", "check", "--log-dir", str(log_dir)])
-    assert run.exit_code == 0, run.output
+    assert run.exit_code == 0, unstyle(run.output)
     (source,) = log_dir.glob("*.eval")
     original = source.read_bytes()
     output = tmp_path / "scored.eval"
@@ -26,9 +27,9 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     args = ["score", "--log", str(source), "--output", str(output)]
     result = runner.invoke(app, args)
 
-    assert result.exit_code == 0, result.output
-    assert re.search(r"Deterministically scored:\s+5\b", result.output)
-    assert "Provider calls: 0" in result.output
+    assert result.exit_code == 0, unstyle(result.output)
+    assert re.search(r"Deterministically scored:\s+5\b", unstyle(result.output))
+    assert "Provider calls: 0" in unstyle(result.output)
     assert source.read_bytes() == original
     with output.open("rb") as stream:
         scored = read_eval_log(stream)
@@ -56,10 +57,10 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     result = runner.invoke(
         app, ["score", "--log", str(legacy_path), "--output", str(unscored_path)]
     )
-    assert result.exit_code == 1, result.output
-    assert re.search(r"Unscored:\s+5\b", result.output)
-    assert result.output.count("missing_generated_message") == 1
-    assert "Regenerate candidates" in result.output
+    assert result.exit_code == 1, unstyle(result.output)
+    assert re.search(r"Unscored:\s+5\b", unstyle(result.output))
+    assert unstyle(result.output).count("missing_generated_message") == 1
+    assert "Regenerate candidates" in unstyle(result.output)
     unscored = read_eval_log(unscored_path)
     assert unscored.eval.task == "gmuse-smoke-check-checked"
     assert unscored.results
@@ -75,8 +76,8 @@ def test_score_reports_invalid_log(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         app, ["score", "--log", str(source), "--output", str(output)]
     )
-    assert result.exit_code == 1, result.output
-    assert "Error:" in result.output
+    assert result.exit_code == 1, unstyle(result.output)
+    assert "Error:" in unstyle(result.output)
     assert not output.exists()
 
 

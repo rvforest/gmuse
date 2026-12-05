@@ -8,6 +8,7 @@ import pytest
 from inspect_ai.event import ModelEvent
 from inspect_ai.log import read_eval_log, write_eval_log
 from litellm import ModelResponse
+from click import unstyle
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals.cli import app
@@ -121,7 +122,7 @@ def test_judge_saved_curated_comparison(
     ]
     refused = runner.invoke(app, args + ["--limit-samples", "7"])
     assert refused.exit_code == 1
-    assert "Selected samples 8 exceed --limit-samples 7" in refused.output
+    assert "Selected samples 8 exceed --limit-samples 7" in unstyle(refused.output)
     assert not requests and not destination.exists()
 
     oversized = run.logs[0].model_copy(deep=True)
@@ -133,7 +134,7 @@ def test_judge_saved_curated_comparison(
         )
         refused = runner.invoke(app, args)
     assert refused.exit_code == 1
-    assert "Selected samples 11 exceed --limit-samples 10" in refused.output
+    assert "Selected samples 11 exceed --limit-samples 10" in unstyle(refused.output)
     assert not requests and not destination.exists()
 
     without_capture = run.logs[0].model_copy(deep=True)
@@ -144,15 +145,15 @@ def test_judge_saved_curated_comparison(
         app, [*args[:2], str(uncaptured_source), *args[3:], "--limit-samples", "8"]
     )
     assert refused.exit_code == 1
-    assert "scored offline" in refused.output
+    assert "scored offline" in unstyle(refused.output)
     assert not requests and not destination.exists()
 
     result = runner.invoke(app, args)
-    assert result.exit_code == 1, (result.output, result.exception)
-    assert "Judge requests: 7" in " ".join(result.output.split())
-    assert "Unscored: 3" in " ".join(result.output.split())
-    assert "Hard failures: 2" in " ".join(result.output.split())
-    assert "Rubric judgments: 4" in " ".join(result.output.split())
+    assert result.exit_code == 1, (unstyle(result.output), result.exception)
+    assert "Judge requests: 7" in " ".join(unstyle(result.output).split())
+    assert "Unscored: 3" in " ".join(unstyle(result.output).split())
+    assert "Hard failures: 2" in " ".join(unstyle(result.output).split())
+    assert "Rubric judgments: 4" in " ".join(unstyle(result.output).split())
     assert len(requests) == len(set(requests)) == 7
     assert source.read_bytes() == original
     with destination.open("rb") as stream:
@@ -300,8 +301,8 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
             str(candidate_dir),
         ],
     )
-    assert run.exit_code == 0, (run.output, run.exception)
-    assert "Validation passed: 2" in " ".join(run.output.split())
+    assert run.exit_code == 0, (unstyle(run.output), run.exception)
+    assert "Validation passed: 2" in " ".join(unstyle(run.output).split())
     (source,) = candidate_dir.glob("*.eval")
     original = source.read_bytes()
     candidate = read_eval_log(source)
@@ -323,11 +324,11 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
             "2",
         ],
     )
-    assert result.exit_code == 1, (result.output, result.exception)
-    assert result.output.count("judge_parse_error") == 1
-    assert "Review the judge transcript" in result.output
-    assert "Rubric judgments: 1" in " ".join(result.output.split())
-    assert "View scores:\nuv run inspect view" in result.output
+    assert result.exit_code == 1, (unstyle(result.output), result.exception)
+    assert unstyle(result.output).count("judge_parse_error") == 1
+    assert "Review the judge transcript" in unstyle(result.output)
+    assert "Rubric judgments: 1" in " ".join(unstyle(result.output).split())
+    assert "View scores:\nuv run inspect view" in unstyle(result.output)
     assert source.read_bytes() == original
 
     log = read_eval_log(output, resolve_attachments=True)
@@ -414,8 +415,8 @@ def test_live_run_omits_evidence_with_runtime_text(
             str(instructions),
         ],
     )
-    assert result.exit_code == 3, result.output
-    assert "Judge evidence unavailable" in result.output
+    assert result.exit_code == 3, unstyle(result.output)
+    assert "Judge evidence unavailable" in unstyle(result.output)
     (candidate_log,) = log_dir.glob("*.eval")
     log = read_eval_log(str(candidate_log))
     assert "judge_evidence_captured" not in log.metadata

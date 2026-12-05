@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals import cli
@@ -44,20 +45,24 @@ def test_run_outcomes(monkeypatch, results, status, exit_code, outcome):
     result = CliRunner().invoke(
         cli.app, ["run", "--mode", "check", "--format", "conventional"]
     )
-    assert result.exit_code == exit_code, result.output
-    assert f"Status: {outcome}" in result.output
-    assert result.output.startswith("\ngmuse eval / run\n\nSuite:")
-    assert "Result" in result.output and "Count" in result.output
-    assert "────────────────" in result.output
-    assert "\n\nStatus:" in result.output
-    assert "\n\nLogs\n" in result.output
-    assert "Completed entries:" in result.output
-    assert "Operational errors:" in result.output
-    assert "Skipped:" in result.output
-    assert "candidate quality" in result.output
-    assert result.output.rstrip().endswith(
-        "View candidates:\nuv run inspect view --log-dir "
-        "'logs with spaces/[literal]/a-very-long-directory-name'"
+    assert result.exit_code == exit_code, unstyle(result.output)
+    assert f"Status: {outcome}" in unstyle(result.output)
+    assert unstyle(result.output).startswith("\ngmuse eval / run\n\nSuite:")
+    assert "Result" in unstyle(result.output) and "Count" in unstyle(result.output)
+    assert "────────────────" in unstyle(result.output)
+    assert "\n\nStatus:" in unstyle(result.output)
+    assert "\n\nLogs\n" in unstyle(result.output)
+    assert "Completed entries:" in unstyle(result.output)
+    assert "Operational errors:" in unstyle(result.output)
+    assert "Skipped:" in unstyle(result.output)
+    assert "candidate quality" in unstyle(result.output)
+    assert (
+        unstyle(result.output)
+        .rstrip()
+        .endswith(
+            "View candidates:\nuv run inspect view --log-dir "
+            "'logs with spaces/[literal]/a-very-long-directory-name'"
+        )
     )
 
 
@@ -73,10 +78,10 @@ def test_diagnostics_group_by_cause_across_models(monkeypatch):
         cli.app, ["run", "--mode", "check", "--format", "conventional"]
     )
     assert result.exit_code == 1
-    assert result.output.count("network (2 entries)") == 1
-    assert result.output.count("Check connectivity") == 1
-    assert "Affected: test/first, test/second" in result.output
-    assert result.output.index("Affected:") < result.output.index(
+    assert unstyle(result.output).count("network (2 entries)") == 1
+    assert unstyle(result.output).count("Check connectivity") == 1
+    assert "Affected: test/first, test/second" in unstyle(result.output)
+    assert unstyle(result.output).index("Affected:") < unstyle(result.output).index(
         "Candidate Inspect log:"
     )
 
@@ -88,9 +93,9 @@ def test_preflight_failure_panel(monkeypatch):
     monkeypatch.setattr(cli, "run_inspect_plan", failed)
     result = CliRunner().invoke(cli.app, ["run", "--mode", "check"])
     assert result.exit_code == 1
-    assert "Status: preflight failed" in result.output
-    assert "Error: Check gmuse auth status." in result.output
-    assert "Candidate Inspect log:" not in result.output
+    assert "Status: preflight failed" in unstyle(result.output)
+    assert "Error: Check gmuse auth status." in unstyle(result.output)
+    assert "Candidate Inspect log:" not in unstyle(result.output)
 
 
 def test_unscored_samples_are_grouped_and_identified(monkeypatch, tmp_path):
@@ -113,11 +118,13 @@ def test_unscored_samples_are_grouped_and_identified(monkeypatch, tmp_path):
         cli.app, ["score", "--log", "source.eval", "--output", "scores.eval"]
     )
     assert result.exit_code == 1
-    assert "Status: unscored" in result.output
-    assert result.output.count("network (2 samples)") == 1
-    assert "Affected: sample-a, sample-b" in result.output
-    assert "private detail" not in result.output
-    assert result.output.index("Affected:") < result.output.index("Scored Inspect log:")
+    assert "Status: unscored" in unstyle(result.output)
+    assert unstyle(result.output).count("network (2 samples)") == 1
+    assert "Affected: sample-a, sample-b" in unstyle(result.output)
+    assert "private detail" not in unstyle(result.output)
+    assert unstyle(result.output).index("Affected:") < unstyle(result.output).index(
+        "Scored Inspect log:"
+    )
 
 
 @pytest.mark.parametrize("width", [32, 80])
@@ -132,15 +139,16 @@ def test_redirected_and_color_disabled_output(monkeypatch, width, disable):
     result = CliRunner().invoke(
         cli.app, ["run", "--mode", "check", "--format", "conventional"], color=True
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 0, unstyle(result.output)
     assert "\x1b[" not in result.output
-    assert "Status: completed" in result.output
-    assert (
-        "\nCandidate Inspect log:\ncandidates.eval\n\nView candidates:\n"
-        in result.output
+    assert "Status: completed" in unstyle(result.output)
+    assert "\nCandidate Inspect log:\ncandidates.eval\n\nView candidates:\n" in unstyle(
+        result.output
     )
-    assert "[literal]" in result.output
-    assert "'logs with spaces/[literal]/a-very-long-directory-name'\n" in result.output
+    assert "[literal]" in unstyle(result.output)
+    assert "'logs with spaces/[literal]/a-very-long-directory-name'\n" in unstyle(
+        result.output
+    )
 
 
 def test_terminal_styles_include_bold_affected_models(monkeypatch):
@@ -177,10 +185,10 @@ def test_validation_groups_repeated_asset_diagnostics(monkeypatch):
     monkeypatch.setattr(cli, "validate_suite", lambda *a, **k: validated)
     result = CliRunner().invoke(cli.app, ["validate"])
     assert result.exit_code == 1
-    assert result.output.count("Reconstruct fixture") == 1
-    assert "Affected: fixture-a, fixture-b" in result.output
-    assert "Error:" in result.output
-    assert "Validation failed" in result.output
+    assert unstyle(result.output).count("Reconstruct fixture") == 1
+    assert "Affected: fixture-a, fixture-b" in unstyle(result.output)
+    assert "Error:" in unstyle(result.output)
+    assert "Validation failed" in unstyle(result.output)
 
 
 def test_narrow_preflight_keeps_status_readable(monkeypatch):
@@ -192,8 +200,8 @@ def test_narrow_preflight_keeps_status_readable(monkeypatch):
     monkeypatch.setattr(cli, "run_inspect_plan", failed)
     result = CliRunner().invoke(cli.app, ["run", "--mode", "check"])
     assert result.exit_code == 1
-    assert "Status: preflight failed" in result.output
-    assert "Choose a writable" in result.output
+    assert "Status: preflight failed" in unstyle(result.output)
+    assert "Choose a writable" in unstyle(result.output)
 
 
 def test_count_explanation_uses_terminal_width(monkeypatch):
@@ -205,7 +213,7 @@ def test_count_explanation_uses_terminal_width(monkeypatch):
     assert result.exit_code == 0
     assert (
         "Validation failures describe candidate quality; skipped entries have no result.\n"
-        in result.output
+        in unstyle(result.output)
     )
 
 
@@ -219,7 +227,7 @@ def test_color_disabled_terminal_preserves_bold_labels(monkeypatch, disable):
     result = CliRunner().invoke(
         cli.app, ["run", "--mode", "check", "--format", "conventional"], color=True
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 0, unstyle(result.output)
     assert "\x1b[1mLogs" in result.output
     assert "\x1b[1mCandidate Inspect log:" in result.output
     assert "\x1b[1mView candidates:" in result.output

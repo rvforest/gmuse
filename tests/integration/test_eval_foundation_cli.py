@@ -25,20 +25,20 @@ def test_cli_renders_human_readable_composition_only() -> None:
     result = CliRunner().invoke(app, ["validate", "--suite", "smoke"])
 
     assert result.exit_code == 0
-    assert "Coverage:" not in result.stdout
-    assert re.search(r"Cases:\s+2\b", result.stdout)
-    assert re.search(r"Fixtures:\s+2\b", result.stdout)
-    assert re.search(r"Warnings:\s+0\b", result.stdout)
-    assert "Suite composition" in result.stdout
-    assert "- Documentation: 1 case" in result.stdout
-    assert "- Direct instruction in code comment: 1 case" in result.stdout
+    assert "Coverage:" not in unstyle(result.stdout)
+    assert re.search(r"Cases:\s+2\b", unstyle(result.stdout))
+    assert re.search(r"Fixtures:\s+2\b", unstyle(result.stdout))
+    assert re.search(r"Warnings:\s+0\b", unstyle(result.stdout))
+    assert "Suite composition" in unstyle(result.stdout)
+    assert "- Documentation: 1 case" in unstyle(result.stdout)
+    assert "- Direct instruction in code comment: 1 case" in unstyle(result.stdout)
 
 
 def test_cli_reports_missing_evals_with_nonzero_exit(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["validate", "--evals-dir", str(tmp_path)])
 
     assert result.exit_code != 0
-    assert "fixtures" in result.stdout
+    assert "fixtures" in unstyle(result.stdout)
 
 
 def test_cli_strict_composition_promotes_advisory_goal(tmp_path: Path) -> None:
@@ -77,7 +77,7 @@ severity = "advisory"''',
     )
 
     assert advisory.exit_code == 0
-    assert re.search(r"Warnings:\s+1\b", advisory.stdout)
+    assert re.search(r"Warnings:\s+1\b", unstyle(advisory.stdout))
     assert strict.exit_code != 0
 
 
@@ -112,4 +112,4 @@ def test_cli_ignores_schema_invalid_assets_outside_selected_suite_graph(
     )
 
     assert referenced.exit_code != 0
-    assert "unreferenced-invalid" in referenced.stdout
+    assert "unreferenced-invalid" in unstyle(referenced.stdout)

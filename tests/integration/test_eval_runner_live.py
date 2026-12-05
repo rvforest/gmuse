@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from inspect_ai.log import read_eval_log
+from click import unstyle
 from typer.testing import CliRunner
 
 from tools.evals.gmuse_evals import cli
@@ -44,7 +45,7 @@ def test_live_rejects_incomplete_or_oversized_selection(
         app, ["run", "--mode", "live", "--log-dir", str(tmp_path / "logs"), *options]
     )
     assert result.exit_code == 2
-    assert message in result.output
+    assert message in unstyle(result.output)
     assert not (tmp_path / "logs").exists()
 
 
@@ -78,8 +79,8 @@ def test_live_runs_append_independent_logs_to_the_same_directory(
     runner = CliRunner()
     for _ in range(2):
         result = runner.invoke(app, args)
-        assert result.exit_code == 0, result.output
-        assert "Completed entries: 2" in result.output
+        assert result.exit_code == 0, unstyle(result.output)
+        assert "Completed entries: 2" in " ".join(unstyle(result.output).split())
 
     logs = [read_eval_log(path) for path in tmp_path.glob("*.eval")]
     assert len(logs) == 2
@@ -116,4 +117,4 @@ def test_live_rejects_invalid_log_destination(
         ],
     )
     assert result.exit_code == 1
-    assert "Error:" in result.output
+    assert "Error:" in unstyle(result.output)

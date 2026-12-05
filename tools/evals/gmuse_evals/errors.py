@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
+
+from litellm.exceptions import (
+    APIConnectionError,
+    AuthenticationError,
+    ContextWindowExceededError,
+    InternalServerError,
+    RateLimitError,
+    ServiceUnavailableError,
+    Timeout,
+)
 
 from gmuse.exceptions import (
     CredentialError,
@@ -66,56 +77,88 @@ def classify_error(error: BaseException) -> OperationalError:
         return OperationalError(
             "fixture_setup", failure_guidance("fixture_setup"), type(error).__name__
         )
-    if error.__cause__ is not None:
+    category = _structured_category(error)
+    if category is None and error.__cause__ is not None:
         return classify_error(error.__cause__)
-    text = str(error).lower()
+    if category is None:
+        category = _text_category(str(error).lower())
+        if (
+            category == "unknown"
+            and isinstance(error, LLMError)
+            and "empty" in str(error).lower()
+        ):
+            category = "empty_response"
     name = type(error).__name__
-    if isinstance(error, (CredentialError,)) or any(
-        marker in text
-        for marker in ("api key", "authentication", "unauthorized", "forbidden")
-    ):
-        category: ErrorCategory = "authentication"
-    elif any(
-        marker in text
-        for marker in ("rate limit", "ratelimit", "too many requests", "429")
-    ):
-        category = "rate_limit"
-    elif isinstance(error, TimeoutError) or "timeout" in text or "timed out" in text:
-        category = "timeout"
-    elif any(
-        marker in text
-        for marker in (
-            "503",
-            "502",
-            "500",
-            "service unavailable",
-            "overloaded",
-            "outage",
-        )
-    ):
-        category = "provider_unavailable"
-    elif any(
-        marker in text for marker in ("network", "connection", "dns", "unreachable")
-    ):
-        category = "network"
-    elif any(
+    return OperationalError(category, failure_guidance(category), name)
+
+
+def _structured_category(error: BaseException) -> ErrorCategory | None:
+    """Prefer provider error types and HTTP status over exception prose."""
+    if isinstance(error, ContextWindowExceededError):
+        return "context_length"
+    if isinstance(error, (CredentialError, AuthenticationError)):
+        return "authentication"
+    if isinstance(error, RateLimitError):
+        return "rate_limit"
+    if isinstance(error, (TimeoutError, Timeout)):
+        return "timeout"
+    if isinstance(error, APIConnectionError):
+        return "network"
+    if isinstance(error, (ServiceUnavailableError, InternalServerError)):
+        return "provider_unavailable"
+    return _status_category(getattr(error, "status_code", None))
+
+
+def _status_category(status: object) -> ErrorCategory | None:
+    """Classify supported HTTP failures without interpreting token counts."""
+    if status in (401, 403):
+        return "authentication"
+    if status == 429:
+        return "rate_limit"
+    if status in (500, 502, 503, 504):
+        return "provider_unavailable"
+    return None
+
+
+def _text_category(text: str) -> ErrorCategory:
+    """Classify unstructured failures, requiring HTTP context for numeric codes."""
+    if any(
         marker in text
         for marker in ("context length", "context_length", "maximum context")
     ):
-        category = "context_length"
-    elif "empty response" in text or "empty completion" in text:
-        category = "empty_response"
-    elif (
-        isinstance(error, (NoStagedChangesError, NotAGitRepositoryError))
-        or "fixture" in text
-        or name == "ReconstructionError"
+        return "context_length"
+    if any(
+        marker in text
+        for marker in ("api key", "authentication", "unauthorized", "forbidden")
     ):
-        category = "fixture_setup"
-    elif isinstance(error, LLMError) and "empty" in text:
-        category = "empty_response"
-    else:
-        category = "unknown"
-    return OperationalError(category, failure_guidance(category), name)
+        return "authentication"
+    if any(
+        marker in text for marker in ("rate limit", "ratelimit", "too many requests")
+    ):
+        return "rate_limit"
+    if "timeout" in text or "timed out" in text:
+        return "timeout"
+    if any(
+        marker in text for marker in ("service unavailable", "overloaded", "outage")
+    ):
+        return "provider_unavailable"
+    match = re.search(
+        r"\b(?:http(?:/\d(?:\.\d)?)?|status(?:[\s_-]+code)?|error(?:[\s_-]+code)?)\s*[:=]?\s*(401|403|429|500|502|503|504)\b",
+        text,
+    )
+    if match is not None:
+        category = _status_category(int(match[1]))
+        assert category is not None
+        return category
+    if any(
+        marker in text for marker in ("network", "connection", "dns", "unreachable")
+    ):
+        return "network"
+    if "empty response" in text or "empty completion" in text:
+        return "empty_response"
+    if "fixture" in text:
+        return "fixture_setup"
+    return "unknown"
 
 
 __all__ = ["ErrorCategory", "OperationalError", "classify_error"]

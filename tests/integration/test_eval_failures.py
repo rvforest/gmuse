@@ -21,6 +21,8 @@ from tools.evals.gmuse_evals.validate import validate_suite
         ("connection lost secret-fixture-token", "network", True),
         ("request timed out secret-fixture-token", "timeout", False),
         ("empty response secret-fixture-token", "empty_response", False),
+        ("maximum context length exceeded: 150000 tokens", "context_length", False),
+        ("maximum context length exceeded: 4290 tokens", "context_length", False),
     ],
 )
 def test_runtime_failure_preserves_independent_work_and_native_errors(
@@ -180,6 +182,8 @@ def test_fixture_failure_skips_only_affected_fixture(tmp_path, monkeypatch):
         ("rate limit", True),
         ("503 service unavailable", True),
         ("request timed out", False),
+        ("maximum context length exceeded: 150000 tokens", False),
+        ("maximum context length exceeded: 4290 tokens", False),
     ],
 )
 def test_judge_partial_results_and_native_errors(

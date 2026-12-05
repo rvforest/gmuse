@@ -137,6 +137,27 @@ rerun after addressing the reported cause.
 Scoring publishes a new log after Inspect finishes processing the samples.
 A framework failure aborts scoring without publishing a new scored log.
 
+## Terminal output
+
+Validation, generation, and scoring print an explicit status and a compact count
+table. Run statuses distinguish completion, partial completion, operational
+failure, and candidate quality failure. Scoring labels missing results as
+**unscored**, even when other samples were scored successfully.
+
+For generation, **Completed entries** counts samples that reached validation,
+**Operational errors** counts execution failures, and **Skipped** counts planned
+entries with no result. These three counts account for the selected entries.
+Validation failures are a subset of completed entries and describe candidate
+quality. For scoring, scored and unscored counts account for candidate samples;
+hard failures report candidate quality separately.
+
+Repeated diagnostics appear once per cause with affected model or sample IDs
+and remediation. Artifact paths and viewer commands appear last and remain on
+single lines for copying, including at narrow terminal widths. Redirected output
+uses plain text. `NO_COLOR` and `CLICOLOR=0` disable colors while preserving bold
+labels in terminals. `TERM=dumb` disables styling entirely. Severity labels
+remain visible without color.
+
 ## Exit codes
 
 The exit code answers whether the command could finish its work and whether

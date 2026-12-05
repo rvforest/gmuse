@@ -1,5 +1,7 @@
 """Contract tests for the maintainer-only validation CLI."""
 
+import re
+
 from pathlib import Path
 
 from click import unstyle
@@ -24,9 +26,9 @@ def test_cli_renders_human_readable_composition_only() -> None:
 
     assert result.exit_code == 0
     assert "Coverage:" not in result.stdout
-    assert "Cases: 2" in result.stdout
-    assert "Fixtures: 2" in result.stdout
-    assert "Warnings: 0" in result.stdout
+    assert re.search(r"Cases:\s+2\b", result.stdout)
+    assert re.search(r"Fixtures:\s+2\b", result.stdout)
+    assert re.search(r"Warnings:\s+0\b", result.stdout)
     assert "Suite composition" in result.stdout
     assert "- Documentation: 1 case" in result.stdout
     assert "- Direct instruction in code comment: 1 case" in result.stdout
@@ -75,7 +77,7 @@ severity = "advisory"''',
     )
 
     assert advisory.exit_code == 0
-    assert "Warnings: 1" in advisory.stdout
+    assert re.search(r"Warnings:\s+1\b", advisory.stdout)
     assert strict.exit_code != 0
 
 

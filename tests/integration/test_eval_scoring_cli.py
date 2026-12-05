@@ -1,5 +1,7 @@
 """Exercise the maintainer score command on a saved candidate run."""
 
+import re
+
 from pathlib import Path
 from datetime import datetime, timezone, tzinfo
 from typing import Self
@@ -25,7 +27,7 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
     result = runner.invoke(app, args)
 
     assert result.exit_code == 0, result.output
-    assert "Deterministically scored: 5" in result.output
+    assert re.search(r"Deterministically scored:\s+5\b", result.output)
     assert "Provider calls: 0" in result.output
     assert source.read_bytes() == original
     with output.open("rb") as stream:
@@ -55,7 +57,7 @@ def test_score_saved_check_run(tmp_path: Path) -> None:
         app, ["score", "--log", str(legacy_path), "--output", str(unscored_path)]
     )
     assert result.exit_code == 1, result.output
-    assert "Unscored: 5" in result.output
+    assert re.search(r"Unscored:\s+5\b", result.output)
     assert result.output.count("missing_generated_message") == 1
     assert "Regenerate candidates" in result.output
     unscored = read_eval_log(unscored_path)

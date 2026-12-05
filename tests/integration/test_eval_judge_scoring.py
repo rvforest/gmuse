@@ -149,10 +149,10 @@ def test_judge_saved_curated_comparison(
 
     result = runner.invoke(app, args)
     assert result.exit_code == 1, (result.output, result.exception)
-    assert "Judge requests: 7" in result.output
-    assert "Unscored: 3" in result.output
-    assert "Hard failures: 2" in result.output
-    assert "Rubric judgments: 4" in result.output
+    assert "Judge requests: 7" in " ".join(result.output.split())
+    assert "Unscored: 3" in " ".join(result.output.split())
+    assert "Hard failures: 2" in " ".join(result.output.split())
+    assert "Rubric judgments: 4" in " ".join(result.output.split())
     assert len(requests) == len(set(requests)) == 7
     assert source.read_bytes() == original
     with destination.open("rb") as stream:
@@ -301,7 +301,7 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
         ],
     )
     assert run.exit_code == 0, (run.output, run.exception)
-    assert "Validation passed: 2" in run.output
+    assert "Validation passed: 2" in " ".join(run.output.split())
     (source,) = candidate_dir.glob("*.eval")
     original = source.read_bytes()
     candidate = read_eval_log(source)
@@ -326,8 +326,8 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
     assert result.exit_code == 1, (result.output, result.exception)
     assert result.output.count("judge_parse_error") == 1
     assert "Review the judge transcript" in result.output
-    assert "Rubric judgments: 1" in result.output
-    assert "View scores: uv run inspect view" in result.output
+    assert "Rubric judgments: 1" in " ".join(result.output.split())
+    assert "View scores:\nuv run inspect view" in result.output
     assert source.read_bytes() == original
 
     log = read_eval_log(output, resolve_attachments=True)

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import subprocess
+from collections import defaultdict
 from collections.abc import Sequence
-from collections import Counter
 from pathlib import Path
 from shlex import quote
 
 import typer
 from pydantic import ValidationError
 
-from .errors import failure_guidance
+from . import presentation as ui
 from .inspect_runner import run_inspect_plan
 from .inspect_scorers import InspectScoringError, score_inspect_log
 from .preflight import PreflightError
@@ -46,7 +46,7 @@ def _warn_on_unpinned_inputs(evals_dir: Path) -> None:
         checkout = Path(root.stdout.strip()).resolve()
         assets = evals_dir.resolve()
         if not assets.is_relative_to(checkout):
-            typer.echo(
+            ui.line(
                 "Warning: eval assets are outside the checkout. The project revision "
                 "does not identify those assets.",
                 err=True,
@@ -72,12 +72,11 @@ def _warn_on_unpinned_inputs(evals_dir: Path) -> None:
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
-        typer.echo("Warning: could not verify eval checkout provenance.", err=True)
+        ui.line("Warning: could not verify eval checkout provenance.", err=True)
         return
     if status.stdout:
-        typer.echo(
-            "Warning: eval assets or runner inputs have local changes. The recorded "
-            "project revision may be insufficient to reproduce this run.",
+        ui.line(
+            "Warning: Local eval changes are not captured by the recorded revision.",
             err=True,
         )
 
@@ -86,21 +85,25 @@ def _render_issues(title: str, issues: Sequence[ValidationIssue]) -> None:
     """Render issue objects without coupling validation to Typer."""
     if not issues:
         return
-    typer.echo(f"{title}:")
+    grouped: dict[tuple[str, str], list[str]] = defaultdict(list)
     for issue in issues:
-        typer.echo(f"- {issue.render()}")
+        grouped[(issue.code, issue.message)].append(
+            issue.asset_id or issue.path or "suite"
+        )
+    for (_, message), identifiers in grouped.items():
+        ui.issue(message, identifiers, warning=title == "Warnings")
 
 
 def _render_composition(composition: SuiteComposition) -> None:
     """Render counted composition without exposing raw asset metadata."""
     if not composition.groups:
         return
-    typer.echo("Suite composition")
+    ui.line("Suite composition")
     for group in composition.groups:
-        typer.echo(f"\n{group.name}")
+        ui.line(f"\n{group.name}")
         for entry in group.entries:
             suffix = "case" if entry.case_count == 1 else "cases"
-            typer.echo(f"- {entry.label}: {entry.case_count} {suffix}")
+            ui.line(f"- {entry.label}: {entry.case_count} {suffix}")
 
 
 @validate_app.callback(invoke_without_command=True)
@@ -138,31 +141,32 @@ def validate(
             strict_composition=strict_composition,
         )
     except EvalLoadError as error:
-        typer.echo(f"Validated suite: {suite}")
-        typer.echo("Status: failed")
-        typer.echo(f"\nErrors:\n- {error}")
+        ui.context("validate", [("Suite", suite), ("Mode", "offline")])
+        ui.failure(str(error))
         raise typer.Exit(code=1) from error
 
     report = result.report
-    typer.echo(f"Validated suite: {report.suite_id}")
-    typer.echo(f"Status: {report.status}")
+    ui.context("validate", [("Suite", report.suite_id), ("Mode", "offline")])
+    ui.status(report.status)
     if report.status == "failed":
-        typer.echo()
+        ui.line()
         _render_issues("Errors", report.errors)
     _render_issues("Warnings", report.warnings)
-    typer.echo(
-        f"Cases: {len(result.resolved_cases)}\n"
-        f"Fixtures: {len({item.fixture.id for item in result.resolved_cases})}\n"
-        f"Warnings: {len(report.warnings)}"
+    ui.counts(
+        [
+            ("Cases", len(result.resolved_cases)),
+            ("Fixtures", len({item.fixture.id for item in result.resolved_cases})),
+            ("Warnings", len(report.warnings)),
+        ]
     )
     if report.composition_goals:
-        typer.echo("\nComposition goals:")
+        ui.line("\nComposition goals:")
         for goal in report.composition_goals:
-            typer.echo(
+            ui.line(
                 f"- {goal.selector}={goal.value}: observed {goal.observed_cases}, "
                 f"required {goal.minimum_cases} ({goal.severity}) - {goal.status}"
             )
-    typer.echo()
+    ui.line()
     _render_composition(report.composition)
     if report.status == "failed":
         raise typer.Exit(code=1)
@@ -229,13 +233,16 @@ def run(
         Run ``python -m tools.evals.gmuse_evals run --mode check --suite smoke``.
     """
     if mode not in {"check", "live"}:
-        typer.echo("Error: --mode must be one of: check, live.")
+        ui.failure("--mode must be one of: check, live.", phase="preflight failed")
         raise typer.Exit(code=2)
     if repository_instructions is not None:
         try:
             instructions = repository_instructions.read_text(encoding="utf-8")
         except OSError as error:
-            typer.echo(f"Error: cannot read repository instructions: {error}")
+            ui.failure(
+                f"cannot read repository instructions: {error}",
+                phase="preflight failed",
+            )
             raise typer.Exit(code=2) from error
     else:
         instructions = None
@@ -270,39 +277,42 @@ def run(
             max_samples=limit_samples,
         )
     except (EvalLoadError, RunPlanError) as error:
-        typer.echo(f"Error: {error}")
+        ui.failure(str(error), phase="preflight failed")
         raise typer.Exit(code=2) from error
 
+    ui.context(
+        "run",
+        [
+            ("Suite", plan.suite_id),
+            ("Mode", mode),
+            ("Models", ", ".join(plan.models) or "deterministic check"),
+            ("Selected entries", str(len(plan.entries))),
+        ],
+    )
+    ui.line()
     _warn_on_unpinned_inputs(evals_dir)
-    typer.echo(f"Run mode: {mode}")
-    typer.echo(f"Suite: {plan.suite_id}")
-    typer.echo(f"Selected entries: {len(plan.entries)}")
     if plan.capture_judge_evidence:
-        typer.echo(
-            "Judge evidence: synthetic diffs and context will be saved in the log"
-        )
+        ui.line("Judge evidence: synthetic diffs and context will be saved in the log")
     elif mode == "live":
-        typer.echo(
+        ui.line(
             "Judge evidence unavailable: live scoring requires synthetic fixtures "
             "and any hints or repository instructions to come from the eval assets."
         )
-    if plan.models:
-        typer.echo(f"Models: {', '.join(plan.models)}")
-    else:
-        typer.echo("Provider calls: 0")
+    if not plan.models:
+        ui.line("Provider calls: 0")
 
     try:
         execution = run_inspect_plan(
             plan, log_dir=log_dir, preserve_debug=preserve_debug
         )
     except (PreflightError, ImportError) as error:
-        typer.echo(f"Error: {error}")
+        ui.failure(str(error), phase="preflight failed")
         raise typer.Exit(code=1) from error
     except (OSError, RuntimeError, ValueError) as error:
-        typer.echo(
+        ui.failure(
             "Execution failed. Check output permissions and Inspect logs for partial results."
         )
-        typer.echo(f"Inspect log directory: {log_dir or '.gmuse-evals/inspect'}")
+        ui.literal(f"Inspect log directory: {log_dir or '.gmuse-evals/inspect'}")
         raise typer.Exit(code=1) from error
     locations = tuple(
         str(getattr(log, "location", ""))
@@ -314,27 +324,58 @@ def run(
         planned_entries=len(plan.entries),
         log_locations=locations,
     )
-    typer.echo(f"Candidate Inspect log: {', '.join(locations)}")
-    typer.echo(f"Completed entries: {summary.completed_entries}")
-    typer.echo(f"Validation passed: {summary.validation_passed}")
-    typer.echo(f"Validation failed: {summary.validation_failed}")
-    typer.echo(f"Operational errors: {summary.operational_errors}")
-    typer.echo(
-        f"View candidates: uv run inspect view --log-dir {quote(str(execution.log_dir))}"
+    incomplete = summary.completed_entries < len(plan.entries) or any(
+        getattr(log, "status", "success") != "success" for log in execution.logs
+    )
+    if summary.operational_errors and not (
+        summary.validation_passed + summary.validation_failed
+    ):
+        outcome = "operationally failed"
+    elif incomplete or summary.operational_errors:
+        outcome = "partially completed"
+    elif summary.validation_failed:
+        outcome = "quality failed"
+    else:
+        outcome = "completed"
+    ui.status(outcome)
+    ui.counts(
+        [
+            (
+                "Completed entries",
+                summary.completed_entries - summary.operational_errors,
+            ),
+            ("Operational errors", summary.operational_errors),
+            ("Skipped", max(0, len(plan.entries) - summary.completed_entries)),
+            ("Validation passed", summary.validation_passed),
+            ("Validation failed", summary.validation_failed),
+        ],
+        caption="Validation failures describe candidate quality; skipped entries have no result.",
+    )
+    ui.diagnostics(
+        (
+            (
+                str(error.get("category", "unknown")),
+                str(item.get("candidate_model") or "deterministic-check"),
+            )
+            for item in execution.results
+            if isinstance(error := item.get("operational_error"), dict)
+        ),
+        unit="entries",
+    )
+    if incomplete:
+        ui.line(
+            "Warning: Inspect did not finish successfully. Review the logs for partial results before retrying."
+        )
+    if summary.validation_failed:
+        ui.line("Error: Review failed validation checks in the candidate log.")
+    ui.heading("Logs")
+    for location in locations:
+        ui.artifact("Candidate Inspect log", location)
+    ui.artifact(
+        "View candidates",
+        f"uv run inspect view --log-dir {quote(str(execution.log_dir))}",
     )
 
-    failures = Counter(
-        (
-            str(item.get("candidate_model", "deterministic-check")),
-            str(error.get("category", "unknown")),
-        )
-        for item in execution.results
-        if isinstance(error := item.get("operational_error"), dict)
-    )
-    for (affected_model, category), count in failures.items():
-        typer.echo(
-            f"{affected_model}: {category} ({count} entries). {failure_guidance(category)}"
-        )
     if (
         summary.operational_errors
         or summary.completed_entries < len(plan.entries)
@@ -400,28 +441,56 @@ def score(
             if isinstance(error, ImportError)
             else str(error)
         )
-        typer.echo(f"Error: {message}", err=True)
+        ui.failure(message, phase="scoring failed", err=True)
         raise typer.Exit(code=1) from error
 
-    typer.echo(f"Scored Inspect log: {summary.destination}")
-    typer.echo(f"Source candidate log: {log.expanduser().resolve()}")
-    typer.echo(f"Candidate samples: {summary.total}")
+    ui.context(
+        "score",
+        [
+            ("Mode", "live" if judge is not None else "offline"),
+            ("Judge model", judge_model or "none (deterministic checks)"),
+            ("Candidate samples", str(summary.total)),
+        ],
+    )
+    ui.status(
+        "unscored"
+        if summary.unscored
+        else "quality failed"
+        if summary.hard_failed
+        else "completed"
+    )
     label = "Scored" if judge is not None else "Deterministically scored"
-    typer.echo(f"{label}: {summary.scored}")
-    typer.echo(f"Hard failures: {summary.hard_failed}")
-    typer.echo(f"Unscored: {summary.unscored}")
-    counts = Counter(reason for _, reason, _ in summary.unscored_samples)
-    for reason, count in counts.items():
-        typer.echo(
-            f"{judge_model or 'Saved candidates'}: {reason} ({count} samples). {failure_guidance(reason)}"
-        )
+    ui.counts(
+        [
+            ("Candidate samples", summary.total),
+            (label, summary.scored),
+            ("Hard failures", summary.hard_failed),
+            ("Unscored", summary.unscored),
+        ],
+        caption="Hard failures describe candidate quality. Unscored samples have no usable score.",
+    )
+    ui.diagnostics(
+        ((reason, sample_id) for sample_id, reason, _ in summary.unscored_samples),
+        unit="samples",
+        warning=True,
+    )
     if judge is not None:
-        typer.echo(f"Judge requests: {summary.judge_requests}")
-        typer.echo(f"Rubric judgments: {summary.rubric_judgments}")
+        ui.counts(
+            [
+                ("Judge requests", summary.judge_requests),
+                ("Rubric judgments", summary.rubric_judgments),
+            ]
+        )
     else:
-        typer.echo("Provider calls: 0")
-    typer.echo(
-        f"View scores: uv run inspect view --log-dir {quote(str(summary.destination.parent))}"
+        ui.line("Provider calls: 0")
+    if summary.hard_failed:
+        ui.line("Error: Review hard failure findings in the scored log.")
+    ui.heading("Logs")
+    ui.artifact("Source candidate log", str(log.expanduser().resolve()))
+    ui.artifact("Scored Inspect log", str(summary.destination))
+    ui.artifact(
+        "View scores",
+        f"uv run inspect view --log-dir {quote(str(summary.destination.parent))}",
     )
 
     if summary.unscored:

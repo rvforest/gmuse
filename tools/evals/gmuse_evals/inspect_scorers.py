@@ -12,10 +12,12 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from .errors import failure_guidance
+from .preflight import PreflightError, check_model, check_directory
 from .judge import JudgeConfiguration
 from .logs import EVAL_SCHEMA_VERSION
 from .results import ResolvedCase
-from .scoring import score_deterministic, score_with_judge
+from .scoring import score_deterministic, score_with_judge, validate_judge_evidence
 from .validate import validate_suite
 
 if TYPE_CHECKING:
@@ -40,7 +42,7 @@ _UNSCORED_DETAILS = {
 
 
 class InspectScoringError(ValueError):
-    """A saved Inspect run or output location cannot be used for scoring."""
+    """A candidate log cannot be scored or its results cannot be written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,7 +297,7 @@ def _attach_scores(
         )
     except Exception as error:
         raise InspectScoringError(
-            "Could not score the recorded candidate samples."
+            "Could not score the recorded candidate samples. Check Inspect and output permissions."
         ) from error
 
 
@@ -316,6 +318,24 @@ def _add_judge_usage(log: EvalLog, judge: JudgeConfiguration) -> None:
                 add_usage(sample.role_usage, "judge", usage)
                 add_usage(log.stats.model_usage, judge.model, usage)
                 add_usage(log.stats.role_usage, "judge", usage)
+
+
+def _latest_timestamp(previous: str | None) -> str:
+    """Return the later of now and a saved ISO timestamp, normalized to UTC."""
+    now = datetime.now(timezone.utc)
+    if not previous:
+        return now.isoformat()
+    try:
+        saved = datetime.fromisoformat(previous)
+    except ValueError as error:
+        raise InspectScoringError(
+            "The saved log timestamp is invalid. Regenerate the candidate log."
+        ) from error
+    # Legacy timestamps without an offset are interpreted as UTC, independently
+    # of the machine's local timezone.
+    if saved.tzinfo is None:
+        saved = saved.replace(tzinfo=timezone.utc)
+    return max(now, saved.astimezone(timezone.utc)).isoformat()
 
 
 def _mark_scored_log(
@@ -356,7 +376,7 @@ def _mark_scored_log(
     log.eval.task_id = uuid4().hex
     log.eval.created = started_at
     log.stats.started_at = started_at
-    log.stats.completed_at = datetime.now(timezone.utc).isoformat()
+    log.stats.completed_at = _latest_timestamp(started_at)
 
 
 def _publish(log: EvalLog, destination: Path) -> None:
@@ -407,6 +427,39 @@ def _summary(
     )
 
 
+def _preflight_samples(
+    log: EvalLog, cases: dict[str, ResolvedCase], judge: JudgeConfiguration | None
+) -> None:
+    """Reject locally verifiable asset and evidence failures before scoring."""
+    for sample in log.samples or []:
+        metadata = sample.metadata or {}
+        record = score_deterministic(
+            metadata,
+            log.metadata or {},
+            cases.get(str(metadata.get("case_id", ""))),
+        )
+        if record["unscored_reason"] in {
+            "case_assets_unavailable",
+            "incompatible_case_assets",
+            "missing_production_validation",
+            "invalid_max_chars",
+        }:
+            raise InspectScoringError(
+                "Candidate assets or metadata are incompatible. Regenerate candidates with the current assets."
+            )
+        if (
+            judge is not None
+            and record["scoring_status"] == "scored"
+            and not record["hard_failure_gates"]
+        ):
+            try:
+                validate_judge_evidence(metadata, cases[str(metadata["case_id"])])
+            except ValueError as error:
+                raise InspectScoringError(
+                    "Invalid judge evidence. Regenerate candidates with the current runner."
+                ) from error
+
+
 def score_inspect_log(
     source: Path,
     destination: Path,
@@ -450,12 +503,38 @@ def score_inspect_log(
                 "with hints and repository instructions from the eval assets. "
                 "This log can be scored offline."
             )
+        try:
+            check_model(judge.model, judge.timeout)
+        except PreflightError as error:
+            raise InspectScoringError(str(error)) from error
         name = JUDGE_SCORER_NAME
+    _preflight_samples(log, cases, judge)
+    try:
+        check_directory(destination.parent)
+    except PreflightError as error:
+        raise InspectScoringError(str(error)) from error
+    # Validate and compare saved times before execution, including when the
+    # source uses a different UTC offset or the system clock has moved back.
+    started_at = _latest_timestamp(log.stats.completed_at)
     with _reserve_destination(destination):
-        started_at = datetime.now(timezone.utc).isoformat()
         scored = _attach_scores(log, cases, name, judge)
         if judge is not None:
             _add_judge_usage(scored, judge)
+        from inspect_ai.log import EvalError
+
+        for sample in scored.samples or []:
+            record = (
+                (sample.scores[name].metadata or {})
+                if sample.scores and name in sample.scores
+                else {}
+            )
+            if failure := record.get("judge_operational_error"):
+                category = failure["category"]
+                # Native viewer Errors remain visible alongside unscored rubric records.
+                message = failure_guidance(category)
+                sample.error = EvalError(
+                    message=message, traceback=message, traceback_ansi=message
+                )
         _mark_scored_log(scored, source, judge, started_at)
         _publish(scored, destination)
     return _summary(scored, name, destination)

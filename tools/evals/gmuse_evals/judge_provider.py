@@ -21,6 +21,7 @@ from gmuse.credentials import infer_provider_from_model, resolve_provider_creden
 from gmuse.exceptions import CredentialLookupTimeout
 from gmuse.llm import completion_usage
 
+from .errors import OperationalFailure, classify_error
 from .inspect_usage import to_inspect_usage
 
 _STOP_REASONS: dict[str, StopReason] = {
@@ -72,17 +73,22 @@ class LiteLLMJudgeAPI(ModelAPI):
             if not isinstance(message, (ChatMessageSystem, ChatMessageUser)):
                 raise ValueError("The judge accepts system and user messages only")
             messages.append({"role": message.role, "content": message.text})
-        api_key = self.api_key or await asyncio.to_thread(
-            _api_key, self.model_name, config.timeout
-        )
-        response = await acompletion(
-            model=self.model_name,
-            messages=messages,
-            api_key=api_key,
-            max_tokens=config.max_tokens,
-            timeout=config.timeout,
-            num_retries=0,
-        )
+        try:
+            api_key = self.api_key or await asyncio.to_thread(
+                _api_key, self.model_name, config.timeout
+            )
+            response = await acompletion(
+                model=self.model_name,
+                messages=messages,
+                api_key=api_key,
+                max_tokens=config.max_tokens,
+                timeout=config.timeout,
+                num_retries=0,
+            )
+        except Exception as error:
+            # Inspect records API exceptions in native model events. Only expose
+            # classified guidance; provider bodies can contain credentials.
+            raise OperationalFailure(classify_error(error)) from None
         if not isinstance(response, ModelResponse):
             raise ValueError("Expected a non-streaming LiteLLM judge response")
         choice = response.choices[0] if response.choices else None

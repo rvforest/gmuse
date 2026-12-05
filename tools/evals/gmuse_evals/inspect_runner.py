@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from gmuse.commit import ResponseGenerator
 
+from .preflight import check_directory, check_model
 from .execution import CaseExecutionResult, execute_entry
 from .logs import DEFAULT_INSPECT_LOG_DIR, build_run_metadata
 from .run_plan import RunPlan
@@ -138,6 +139,8 @@ def build_task(
                 # The production prompt stays private. Show the saved response in
                 # Messages as well as the sample's native ModelOutput.
                 state.messages.append(state.output.choices[0].message)
+            if result.operational_error is not None:
+                raise RuntimeError(result.operational_error.message)
             return state
 
         return solve
@@ -236,7 +239,12 @@ def run_inspect_plan(
         .expanduser()
         .resolve()
     )
-    resolved_log_dir.mkdir(parents=True, exist_ok=True)
+    check_directory(resolved_log_dir)
+    if plan.mode == "live" and response_generator is None:
+        for model in plan.models:
+            check_model(model)
+    if preserve_debug:
+        check_directory(_debug_directory(resolved_log_dir))
     results: list[dict[str, object]] = []
     task = build_task(
         plan,

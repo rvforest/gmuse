@@ -6,5 +6,6 @@ Guide for contributors.
 :maxdepth: 1
 
 contributing
+evaluations
 shell-completions
 ```

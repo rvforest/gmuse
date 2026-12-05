@@ -2,6 +2,8 @@
 
 import json
 from copy import deepcopy
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,11 @@ import pytest
 from tools.evals.gmuse_evals.judge import JudgeResponseError, parse_judge_response
 from tools.evals.gmuse_evals.logs import build_run_metadata, build_sample_metadata
 from tools.evals.gmuse_evals.results import ResolvedCase
-from tools.evals.gmuse_evals.scoring import score_deterministic, stable_asset_digest
+from tools.evals.gmuse_evals.scoring import (
+    score_deterministic,
+    stable_asset_digest,
+    validate_judge_evidence,
+)
 from tools.evals.gmuse_evals.validate import validate_suite
 
 ASSETS = Path(__file__).resolve().parents[2] / "evals"
@@ -189,3 +195,48 @@ def test_unavailable_source_case_is_unscored(
 
     assert record["scoring_status"] == "unscored"
     assert record["unscored_reason"] == "case_assets_unavailable"
+
+
+@pytest.mark.parametrize("mutation", ["missing", "schema", "diff", "format", None])
+def test_judge_evidence_requires_reviewed_diff_and_supported_format(
+    resolved_case: ResolvedCase, mutation: str | None
+) -> None:
+    evidence: dict[str, object] = {
+        "staged_diff": "reviewed fixture diff",
+        "context": {},
+    }
+    case = replace(
+        resolved_case,
+        fixture=resolved_case.fixture.model_copy(
+            update={
+                "expected_staged_diff_sha256": sha256(
+                    b"reviewed fixture diff"
+                ).hexdigest()
+            }
+        ),
+    )
+    sample: dict[str, object] = {
+        "judge_evidence": evidence,
+        "format": case.case.formats[0],
+    }
+    if mutation == "missing":
+        del sample["judge_evidence"]
+    elif mutation == "schema":
+        evidence["context"] = "invalid context"
+    elif mutation == "diff":
+        evidence["staged_diff"] = "unreviewed replacement diff"
+    elif mutation == "format":
+        sample["format"] = "unsupported"
+
+    if mutation is None:
+        assert (
+            validate_judge_evidence(sample, case).staged_diff == "reviewed fixture diff"
+        )
+    else:
+        reason = (
+            "missing_curated_judge_evidence"
+            if mutation == "missing"
+            else "invalid_judge_evidence"
+        )
+        with pytest.raises(ValueError, match=f"^{reason}$"):
+            validate_judge_evidence(sample, case)

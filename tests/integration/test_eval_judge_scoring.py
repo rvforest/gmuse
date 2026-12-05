@@ -120,7 +120,7 @@ def test_judge_saved_curated_comparison(
         judge_name,
     ]
     refused = runner.invoke(app, args + ["--limit-samples", "7"])
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "Selected samples 8 exceed --limit-samples 7" in refused.output
     assert not requests and not destination.exists()
 
@@ -132,7 +132,7 @@ def test_judge_saved_curated_comparison(
             lambda *_: (oversized, {}),
         )
         refused = runner.invoke(app, args)
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "Selected samples 11 exceed --limit-samples 10" in refused.output
     assert not requests and not destination.exists()
 
@@ -143,12 +143,12 @@ def test_judge_saved_curated_comparison(
     refused = runner.invoke(
         app, [*args[:2], str(uncaptured_source), *args[3:], "--limit-samples", "8"]
     )
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "scored offline" in refused.output
     assert not requests and not destination.exists()
 
     result = runner.invoke(app, args)
-    assert result.exit_code == 0, (result.output, result.exception)
+    assert result.exit_code == 1, (result.output, result.exception)
     assert "Judge requests: 7" in result.output
     assert "Unscored: 3" in result.output
     assert "Hard failures: 2" in result.output
@@ -323,8 +323,9 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
             "2",
         ],
     )
-    assert result.exit_code == 0, (result.output, result.exception)
-    assert "rationales.usability" in result.output and "Field required" in result.output
+    assert result.exit_code == 1, (result.output, result.exception)
+    assert result.output.count("judge_parse_error") == 1
+    assert "Review the judge transcript" in result.output
     assert "Rubric judgments: 1" in result.output
     assert "View scores: uv run inspect view" in result.output
     assert source.read_bytes() == original
@@ -413,7 +414,7 @@ def test_live_run_omits_evidence_with_runtime_text(
             str(instructions),
         ],
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 3, result.output
     assert "Judge evidence unavailable" in result.output
     (candidate_log,) = log_dir.glob("*.eval")
     log = read_eval_log(str(candidate_log))

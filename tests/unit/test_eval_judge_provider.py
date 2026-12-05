@@ -6,7 +6,6 @@ import json
 import httpx
 import pytest
 from inspect_ai.model import GenerateConfig
-from litellm import RateLimitError
 from litellm.llms.openai.openai import OpenAIChatCompletion
 
 from tools.evals.gmuse_evals.judge_provider import get_judge_model
@@ -41,7 +40,7 @@ def test_litellm_judge_does_not_retry_rate_limit(
                 config=GenerateConfig(max_retries=0, timeout=2, max_tokens=64),
             )
 
-    with pytest.raises(RateLimitError):
+    with pytest.raises(RuntimeError, match="rate limit"):
         asyncio.run(judge())
 
     assert len(requests) == 1

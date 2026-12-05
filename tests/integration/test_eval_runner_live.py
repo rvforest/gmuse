@@ -115,5 +115,5 @@ def test_live_rejects_invalid_log_destination(
             str(parent_file / "logs"),
         ],
     )
-    assert result.exit_code == 2
+    assert result.exit_code == 1
     assert "Error:" in result.output

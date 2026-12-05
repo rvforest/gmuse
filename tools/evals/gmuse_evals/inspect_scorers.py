@@ -349,6 +349,24 @@ def _add_judge_usage(log: EvalLog, judge: JudgeConfiguration) -> None:
                 add_usage(log.stats.role_usage, "judge", usage)
 
 
+def _latest_timestamp(previous: str | None) -> str:
+    """Return the later of now and a saved ISO timestamp, normalized to UTC."""
+    now = datetime.now(timezone.utc)
+    if not previous:
+        return now.isoformat()
+    try:
+        saved = datetime.fromisoformat(previous)
+    except ValueError as error:
+        raise InspectScoringError(
+            "The saved log timestamp is invalid. Regenerate the candidate log."
+        ) from error
+    # Legacy timestamps without an offset are interpreted as UTC, independently
+    # of the machine's local timezone.
+    if saved.tzinfo is None:
+        saved = saved.replace(tzinfo=timezone.utc)
+    return max(now, saved.astimezone(timezone.utc)).isoformat()
+
+
 def _mark_scored_log(
     log: EvalLog, source: Path, judge: JudgeConfiguration | None, started_at: str
 ) -> None:
@@ -387,7 +405,7 @@ def _mark_scored_log(
     log.eval.task_id = uuid4().hex
     log.eval.created = started_at
     log.stats.started_at = started_at
-    log.stats.completed_at = max(started_at, datetime.now(timezone.utc).isoformat())
+    log.stats.completed_at = _latest_timestamp(started_at)
 
 
 def _publish(log: EvalLog, destination: Path) -> None:
@@ -539,11 +557,10 @@ def score_inspect_log(
         check_directory(destination.parent)
     except PreflightError as error:
         raise InspectScoringError(str(error)) from error
+    # Validate and compare saved times before execution, including when the
+    # source uses a different UTC offset or the system clock has moved back.
+    started_at = _latest_timestamp(log.stats.completed_at)
     with _reserve_destination(destination):
-        # Keep stage ordering meaningful even if the system clock moves back.
-        started_at = max(
-            datetime.now(timezone.utc).isoformat(), log.stats.completed_at or ""
-        )
         try:
             scored = _attach_scores(log, cases, name, judge)
         except InspectScoringExecutionError:

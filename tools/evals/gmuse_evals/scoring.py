@@ -215,6 +215,36 @@ def _judge_failure(
     )
 
 
+def validate_judge_evidence(
+    sample: Mapping[str, object], case: ResolvedCase
+) -> JudgeEvidence:
+    """Validate saved judge evidence against the selected case.
+
+    Args:
+        sample: Saved candidate metadata containing evidence and message format.
+        case: Resolved assets used to generate the candidate.
+
+    Returns:
+        Validated evidence ready for the judge prompt.
+
+    Raises:
+        ValueError: With the unscored reason if evidence is missing or invalid.
+    """
+    if case.fixture.origin != "synthetic" or JUDGE_EVIDENCE_KEY not in sample:
+        raise ValueError("missing_curated_judge_evidence")
+    try:
+        evidence = JudgeEvidence.model_validate(sample[JUDGE_EVIDENCE_KEY], strict=True)
+    except ValidationError as error:
+        raise ValueError("invalid_judge_evidence") from error
+    if (
+        sha256(evidence.staged_diff.encode("utf-8")).hexdigest()
+        != case.fixture.expected_staged_diff_sha256
+        or sample.get("format") not in case.case.formats
+    ):
+        raise ValueError("invalid_judge_evidence")
+    return evidence
+
+
 async def score_with_judge(
     record: dict[str, Any],
     sample: dict[str, Any],
@@ -247,20 +277,10 @@ async def score_with_judge(
     if record["hard_failure_gates"]:
         record["judge_status"] = "skipped_hard_failure"
         return
-    if case.fixture.origin != "synthetic" or JUDGE_EVIDENCE_KEY not in sample:
-        _judge_failure(record, "missing_curated_judge_evidence")
-        return
     try:
-        evidence = JudgeEvidence.model_validate(sample[JUDGE_EVIDENCE_KEY], strict=True)
-    except ValidationError:
-        _judge_failure(record, "invalid_judge_evidence")
-        return
-    if (
-        sha256(evidence.staged_diff.encode("utf-8")).hexdigest()
-        != case.fixture.expected_staged_diff_sha256
-        or sample.get("format") not in case.case.formats
-    ):
-        _judge_failure(record, "invalid_judge_evidence")
+        evidence = validate_judge_evidence(sample, case)
+    except ValueError as error:
+        _judge_failure(record, str(error))
         return
 
     prompt = build_judge_prompt(
@@ -285,9 +305,8 @@ async def score_with_judge(
             ),
         )
     except Exception as error:
-        _judge_failure(
-            record, classify_error(error).category, classify_error(error).message
-        )
+        failure = classify_error(error)
+        _judge_failure(record, failure.category, failure.message)
         return
     stop_detail = (
         "The judge reached its response token limit."

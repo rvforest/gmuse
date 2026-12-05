@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import asyncio
-from hashlib import sha256
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -19,7 +17,7 @@ from .preflight import PreflightError, check_model, check_directory
 from .judge import JudgeConfiguration
 from .logs import EVAL_SCHEMA_VERSION
 from .results import ResolvedCase
-from .scoring import score_deterministic, score_with_judge
+from .scoring import score_deterministic, score_with_judge, validate_judge_evidence
 from .validate import validate_suite
 
 if TYPE_CHECKING:
@@ -237,7 +235,6 @@ def _attach_scores(
 
     run_metadata = log.metadata or {}
     blocked: str | None = None
-    judge_lock = asyncio.Lock()
 
     @scorer(metrics=[results_metric(judge is not None)], name=name)
     def gmuse_score() -> Scorer:
@@ -248,27 +245,26 @@ def _attach_scores(
             case = cases.get(case_id) if isinstance(case_id, str) else None
             record = score_deterministic(sample, run_metadata, case)
             if judge is not None:
-                async with judge_lock:
-                    if blocked is None:
-                        await score_with_judge(record, sample, case, judge)
-                        if record.get("unscored_reason") in SHARED_FAILURES:
-                            blocked = record["unscored_reason"]
-                    elif (
-                        record["scoring_status"] != "unscored"
-                        and not record["hard_failure_gates"]
-                    ):
-                        from .scoring import _judge_failure
+                if blocked is None:
+                    await score_with_judge(record, sample, case, judge)
+                    if record.get("unscored_reason") in SHARED_FAILURES:
+                        blocked = record["unscored_reason"]
+                elif (
+                    record["scoring_status"] != "unscored"
+                    and not record["hard_failure_gates"]
+                ):
+                    from .scoring import _judge_failure
 
-                        record.update(
-                            scoring_mode="judge",
-                            judge_configuration=judge.model_dump(mode="json"),
-                        )
-                        _judge_failure(
-                            record,
-                            blocked,
-                            "Skipped after a shared judge failure. "
-                            + failure_guidance(blocked),
-                        )
+                    record.update(
+                        scoring_mode="judge",
+                        judge_configuration=judge.model_dump(mode="json"),
+                    )
+                    _judge_failure(
+                        record,
+                        blocked,
+                        "Skipped after a shared judge failure. "
+                        + failure_guidance(blocked),
+                    )
             message = sample.get("generated_message")
             return _native_score(record, message if isinstance(message, str) else None)
 
@@ -462,8 +458,6 @@ def _preflight_samples(
     log: EvalLog, cases: dict[str, ResolvedCase], judge: JudgeConfiguration | None
 ) -> None:
     """Reject locally verifiable asset and evidence failures before scoring."""
-    from .scoring_evidence import JUDGE_EVIDENCE_KEY, JudgeEvidence
-
     for sample in log.samples or []:
         metadata = sample.metadata or {}
         record = score_deterministic(
@@ -486,18 +480,7 @@ def _preflight_samples(
             and not record["hard_failure_gates"]
         ):
             try:
-                evidence = JudgeEvidence.model_validate(
-                    metadata.get(JUDGE_EVIDENCE_KEY), strict=True
-                )
-                case = cases[str(metadata["case_id"])]
-                if (
-                    sha256(evidence.staged_diff.encode("utf-8")).hexdigest()
-                    != case.fixture.expected_staged_diff_sha256
-                    or metadata.get("format") not in case.case.formats
-                ):
-                    raise ValueError(
-                        "Judge evidence differs from the selected fixture."
-                    )
+                validate_judge_evidence(metadata, cases[str(metadata["case_id"])])
             except ValueError as error:
                 raise InspectScoringError(
                     "Invalid judge evidence. Regenerate candidates with the current runner."

@@ -134,8 +134,9 @@ Authentication, rate limits, connection failures, and provider outages stop
 further requests to that model for the current run. Other candidate models
 continue. A reconstruction failure skips later entries sharing that fixture.
 Timeouts, context limits, empty responses, and malformed judge responses affect
-one sample, so independent samples continue. Judging serializes requests to
-avoid repeating a known shared failure. There are no automatic retries; rerun
+one sample, so independent samples continue. Concurrent judge requests already
+in flight may finish after a shared failure; later samples skip the judge once
+the failure is known. There are no automatic retries; rerun
 after addressing the reported cause. Native errors for skipped entries explain
 why no request was made.
 
@@ -144,38 +145,25 @@ why no request was made.
 The exit code answers whether the command could finish its work and whether
 any candidate failed a required output check. A **candidate** is a generated
 commit message. An **unscored** sample has no usable scoring result; the reason
-for that missing result determines the exit code.
+for that missing result is reported in the terminal and saved log.
 
 This table applies to `run` and `score`:
 
 | Code | Meaning | Example |
 | --- | --- | --- |
 | `0` | The command finished without execution errors, unscored samples, or failed required output checks. | All candidates were generated and passed validation, or all saved candidates were scored without a hard failure. |
-| `1` | Execution failed or stopped before all requested results were available. Other samples may have succeeded. | A provider rejected credentials, a request timed out, or the judge returned a response that could not be parsed. |
-| `2` | The command could not start because its arguments, setup, or input assets were invalid. | Credentials are missing, the sample limit is too small, the output location is unwritable, or saved candidates do not match the current assets. |
+| `1` | Setup or execution failed, or at least one requested result was unavailable. Other samples may have succeeded. | Credentials are missing or rejected, the output location is unwritable, saved assets are incompatible, a request timed out, or a saved sample lacks required scoring data. |
+| `2` | Invalid CLI usage. | An option is unknown, a generation argument is out of range, or a required argument is missing. |
 | `3` | The command finished, but at least one candidate failed a required output check. | A generated message uses an invalid commit format, exceeds its character limit, or triggers a hard scoring failure such as leaking a fake secret. |
-| `4` | `score` could not evaluate at least one saved sample because required data was missing, without an execution failure. | An older candidate log does not contain the generated message needed for scoring. |
 
 The difference between `1` and `3` is whether the evaluation failed or the
 candidate failed. For example, if four messages are valid and a fifth request
 times out, `run` returns `1`. If all five messages are generated but one has an
 invalid commit format, it returns `3`.
 
-Both a failed judge request and missing data in an older log can leave a sample
-unscored. A failed judge request returns `1`; missing saved data returns `4`.
-Check the terminal's unscored reasons to tell them apart.
-
-Missing credentials return `2` because they can be detected locally before
-execution. Rejected or expired credentials return `1` because detecting them
-requires a provider request.
-
-If several outcomes occur in one command, it returns one code:
-
-- Before execution, a setup or argument failure returns `2`.
-- After execution starts, an execution failure returns `1`, even if some
-  candidates also fail output checks or remain unscored for another reason.
-- Otherwise, `score` returns `4` for missing scoring data, then `3` for failed
-  required output checks, then `0` when neither applies.
+An execution failure or unscored sample returns `1` even when other candidates
+fail output checks. Otherwise, required output failures return `3`, and a
+completed evaluation without those failures returns `0`.
 
 Successful partial results remain in the saved logs after an execution failure.
 Preflight failures do not create an evaluation log. The source candidate log is

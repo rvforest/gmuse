@@ -96,7 +96,7 @@ def test_missing_credentials_preflight_creates_no_eval_log(tmp_path, monkeypatch
             str(tmp_path),
         ],
     )
-    assert result.exit_code == 2, result.output
+    assert result.exit_code == 1, result.output
     assert "OPENAI_API_KEY" in result.output and "gmuse auth" in result.output
     assert not list(tmp_path.glob("*.eval"))
 
@@ -142,7 +142,7 @@ def test_unwritable_output_fails_before_execution(tmp_path, monkeypatch):
     result = CliRunner().invoke(
         cli.app, ["run", "--mode", "check", "--log-dir", str(tmp_path)]
     )
-    assert result.exit_code == 2
+    assert result.exit_code == 1
     assert "Choose a writable" in result.output
     assert not list(tmp_path.glob("*.eval"))
 
@@ -186,9 +186,11 @@ def test_fixture_failure_skips_only_affected_fixture(tmp_path, monkeypatch):
         ("maximum context length exceeded: 4290 tokens", False),
     ],
 )
+@pytest.mark.parametrize("concurrent", [False, True])
 def test_judge_partial_results_and_native_errors(
-    tmp_path, monkeypatch, failure, shared
+    tmp_path, monkeypatch, failure, shared, concurrent
 ):
+    import asyncio
     import json
     from litellm import ModelResponse
 
@@ -207,11 +209,18 @@ def test_judge_partial_results_and_native_errors(
     source = Path(run.logs[0].location)
     original = source.read_bytes()
     requests = []
+    all_started = asyncio.Event()
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
 
     async def reply(**kwargs):
         requests.append(kwargs)
-        if len(requests) == 2:
+        request_number = len(requests)
+        if concurrent:
+            # Hold provider responses until all four samples are in flight.
+            if request_number == 4:
+                all_started.set()
+            await asyncio.wait_for(all_started.wait(), timeout=5)
+        if request_number == 2:
             raise RuntimeError(failure + " secret-fixture-token")
         payload = json.loads(kwargs["messages"][1]["content"])
         style = payload["style_context_applicable"]
@@ -260,12 +269,17 @@ def test_judge_partial_results_and_native_errors(
         ],
     )
     assert result.exit_code == 1, result.output
-    assert len(requests) == (2 if shared else 4)
+    if concurrent:
+        assert len(requests) == 4
+    elif shared:
+        assert 2 <= len(requests) <= 4
+    else:
+        assert len(requests) == 4
     assert source.read_bytes() == original
     log = read_eval_log(destination)
     assert log.samples is not None
     failures = [sample for sample in log.samples if sample.error]
-    assert len(failures) == (3 if shared else 1)
+    assert len(failures) == 5 - len(requests)
     for sample in failures:
         assert sample.scores is not None
         record = sample.scores["gmuse_judge"].metadata
@@ -308,7 +322,7 @@ def test_judge_preflight_rejects_credentials_and_incompatible_assets(
     monkeypatch.setattr(credentials, "_read_keyring_value", lambda *a, **k: None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     result = CliRunner().invoke(cli.app, args)
-    assert result.exit_code == 2 and "OPENAI_API_KEY" in result.output
+    assert result.exit_code == 1 and "OPENAI_API_KEY" in result.output
     assert not destination.exists()
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
     run.logs[0].samples[0].metadata["fixture_revision"] = 999
@@ -316,7 +330,7 @@ def test_judge_preflight_rejects_credentials_and_incompatible_assets(
     write_eval_log(run.logs[0], incompatible)
     args[2] = str(incompatible)
     result = CliRunner().invoke(cli.app, args)
-    assert result.exit_code == 2 and "incompatible" in result.output
+    assert result.exit_code == 1 and "incompatible" in result.output
     assert not destination.exists()
 
 
@@ -379,3 +393,49 @@ def test_quality_failure_has_separate_exit_status(tmp_path, monkeypatch):
         ["score", "--log", str(source), "--output", str(tmp_path / "quality.eval")],
     )
     assert result.exit_code == 3, result.output
+
+
+def test_known_judge_failure_skips_later_samples(tmp_path, monkeypatch):
+    from tools.evals.gmuse_evals import inspect_scorers
+    from tools.evals.gmuse_evals.judge import JudgeConfiguration
+    from tools.evals.gmuse_evals.scoring import _judge_failure
+
+    plan = build_run_plan(
+        validate_suite("evals", "core"),
+        mode="live",
+        models=("openai/candidate",),
+        formats=("conventional",),
+        max_samples=4,
+    )
+    run = inspect_runner.run_inspect_plan(
+        plan,
+        log_dir=tmp_path / "source",
+        response_generator=lambda: "chore: describe fixture changes",
+    )
+    calls = []
+
+    async def fail(record, sample, case, judge):
+        calls.append(sample)
+        _judge_failure(record, "authentication")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    monkeypatch.setattr(inspect_scorers, "score_with_judge", fail)
+    summary = inspect_scorers.score_inspect_log(
+        Path(run.logs[0].location),
+        tmp_path / "judged.eval",
+        judge=JudgeConfiguration(model="openai/judge"),
+        max_samples=4,
+    )
+    assert len(calls) == 1
+    assert summary.unscored == 4
+    log = read_eval_log(summary.destination)
+    assert log.samples is not None
+    assert all(sample.error for sample in log.samples)
+    explanations = []
+    for sample in log.samples:
+        assert sample.scores is not None
+        explanations.append(sample.scores["gmuse_judge"].explanation or "")
+    assert (
+        sum("Skipped after a shared judge failure" in text for text in explanations)
+        == 3
+    )

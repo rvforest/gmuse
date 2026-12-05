@@ -178,6 +178,7 @@ def failure_guidance(category: str) -> str:
         "context_length": "Provider context limit exceeded. Reduce diff or context size.",
         "empty_response": "Provider returned an empty response. Check model support and retry.",
         "fixture_setup": "Fixture reconstruction failed. Validate the suite and check Git availability.",
+        "missing_generated_message": "Saved candidate message is missing. Regenerate candidates with the current runner.",
         "judge_parse_error": "Judge response failed rubric validation. Review the judge transcript and token limit.",
     }.get(
         category,

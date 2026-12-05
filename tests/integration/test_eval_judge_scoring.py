@@ -120,7 +120,7 @@ def test_judge_saved_curated_comparison(
         judge_name,
     ]
     refused = runner.invoke(app, args + ["--limit-samples", "7"])
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "Selected samples 8 exceed --limit-samples 7" in refused.output
     assert not requests and not destination.exists()
 
@@ -132,7 +132,7 @@ def test_judge_saved_curated_comparison(
             lambda *_: (oversized, {}),
         )
         refused = runner.invoke(app, args)
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "Selected samples 11 exceed --limit-samples 10" in refused.output
     assert not requests and not destination.exists()
 
@@ -143,7 +143,7 @@ def test_judge_saved_curated_comparison(
     refused = runner.invoke(
         app, [*args[:2], str(uncaptured_source), *args[3:], "--limit-samples", "8"]
     )
-    assert refused.exit_code == 2
+    assert refused.exit_code == 1
     assert "scored offline" in refused.output
     assert not requests and not destination.exists()
 
@@ -324,7 +324,8 @@ def test_smoke_cli_reports_native_rubric_coverage_and_same_model_usage(
         ],
     )
     assert result.exit_code == 1, (result.output, result.exception)
-    assert "rationales.usability" in result.output and "Field required" in result.output
+    assert result.output.count("judge_parse_error") == 1
+    assert "Review the judge transcript" in result.output
     assert "Rubric judgments: 1" in result.output
     assert "View scores: uv run inspect view" in result.output
     assert source.read_bytes() == original

@@ -13,11 +13,7 @@ from pydantic import ValidationError
 
 from .errors import failure_guidance
 from .inspect_runner import run_inspect_plan
-from .inspect_scorers import (
-    InspectScoringError,
-    InspectScoringExecutionError,
-    score_inspect_log,
-)
+from .inspect_scorers import InspectScoringError, score_inspect_log
 from .preflight import PreflightError
 from .judge import JudgeConfiguration
 from .load import EvalLoadError
@@ -301,7 +297,7 @@ def run(
         )
     except (PreflightError, ImportError) as error:
         typer.echo(f"Error: {error}")
-        raise typer.Exit(code=2) from error
+        raise typer.Exit(code=1) from error
     except (OSError, RuntimeError, ValueError) as error:
         typer.echo(
             "Execution failed. Check output permissions and Inspect logs for partial results."
@@ -405,9 +401,7 @@ def score(
             else str(error)
         )
         typer.echo(f"Error: {message}", err=True)
-        raise typer.Exit(
-            code=1 if isinstance(error, InspectScoringExecutionError) else 2
-        ) from error
+        raise typer.Exit(code=1) from error
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
     typer.echo(f"Source candidate log: {log.expanduser().resolve()}")
@@ -416,9 +410,6 @@ def score(
     typer.echo(f"{label}: {summary.scored}")
     typer.echo(f"Hard failures: {summary.hard_failed}")
     typer.echo(f"Unscored: {summary.unscored}")
-    for sample_id, reason, detail in summary.unscored_samples:
-        suffix = f" — {' '.join(detail.splitlines())}" if detail else ""
-        typer.echo(f"  {sample_id}: {reason}{suffix}")
     counts = Counter(reason for _, reason, _ in summary.unscored_samples)
     for reason, count in counts.items():
         typer.echo(
@@ -434,22 +425,6 @@ def score(
     )
 
     if summary.unscored:
-        operational = {
-            "authentication",
-            "rate_limit",
-            "timeout",
-            "network",
-            "provider_unavailable",
-            "unknown",
-            "context_length",
-            "empty_response",
-            "judge_parse_error",
-            "candidate_operational_failure",
-        }
-        raise typer.Exit(
-            code=1
-            if any(reason in operational for _, reason, _ in summary.unscored_samples)
-            else 4
-        )
+        raise typer.Exit(code=1)
     if summary.hard_failed:
         raise typer.Exit(code=3)

@@ -418,3 +418,40 @@ filename, run identifiers, and generation timestamps.
 The sample's **Info → Metadata** retains `production_validation` and
 `staged_diff_digest`. For a run from a clean checkout with checked-in assets,
 the task's `gmuse_project_revision` identifies the source commit.
+
+### Eval failure handling
+
+The runner checks arguments, selected assets, output permissions, and live model
+credentials before starting Inspect. Credential checks use the same environment
+and system keyring resolver as production generation. They do not contact the
+provider, so rejected or expired credentials are detected during execution.
+Preflight failures print remediation and create no `.eval` log.
+
+Once execution starts, logs retain successful candidates and partial scoring
+results. Runtime failures appear in Inspect's native Errors view; judge failures
+also retain an unscored rubric record. Terminal diagnostics identify affected
+models or samples and group repeated causes. Provider exception bodies are
+replaced with classified guidance to keep credentials out of diagnostics.
+
+Authentication, rate limits, connection failures, and provider outages stop
+further requests to that model for the current run. Other candidate models
+continue. A reconstruction failure skips later entries sharing that fixture.
+Timeouts, context limits, empty responses, and malformed judge responses affect
+one sample, so independent samples continue. Judging serializes requests to
+avoid repeating a known shared failure. There are no automatic retries; rerun
+after addressing the reported cause. Native errors for skipped entries explain
+why no request was made.
+
+The `run` and `score` commands use these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Completed successfully, with no reported validation or hard quality failure. |
+| 1 | Runtime operational failure or incomplete execution, including partial completion. Saved logs and successful results remain available. |
+| 2 | Invalid arguments or local setup failure before execution. |
+| 3 | Completed with candidate validation failures or scored hard quality failures. |
+| 4 | Scoring completed with unscored samples unrelated to a runtime operational failure, such as missing legacy metadata. |
+
+Operational failures take precedence over unscored samples and quality failures;
+unscored samples take precedence over quality failures. Soft rubric ratings
+remain in the scored log and do not impose an implicit quality threshold.

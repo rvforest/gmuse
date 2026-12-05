@@ -9,7 +9,6 @@ from collections.abc import Iterable
 import typer
 from rich import box
 from rich.console import Console
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
@@ -89,7 +88,7 @@ def counts(rows: Iterable[tuple[str, int]], *, caption: str | None = None) -> No
 
 
 def failure(message: str, *, phase: str = "failed", err: bool = False) -> None:
-    """Reserve a panel for an execution or preflight failure.
+    """Render an execution or preflight failure with intact details.
 
     Args:
         message: Safe failure description and remediation.
@@ -98,7 +97,8 @@ def failure(message: str, *, phase: str = "failed", err: bool = False) -> None:
     """
     console = _console(err=err)
     console.print(Text.assemble("Status: ", (phase, "bold red")))
-    console.print(Panel(Text(f"Error: {message}"), title="Error", border_style="red"))
+    console.print(Text("Error:", style="bold red"))
+    console.print(Text(message), soft_wrap=True)
 
 
 def diagnostics(
@@ -142,16 +142,12 @@ def issue(message: str, identifiers: Iterable[str], *, warning: bool) -> None:
         identifiers: Affected asset identifiers or paths.
         warning: Whether this is an advisory finding.
     """
-    text = Text.assemble(
-        ("Warning: " if warning else "Error: ", "yellow" if warning else "red"),
-        message,
-        "\nAffected: ",
-        (", ".join(dict.fromkeys(identifiers)), "bold"),
-    )
     console = _console()
-    console.print(
-        text if warning else Panel(text, title="Validation failed", border_style="red")
-    )
+    label = "Warning:" if warning else "Error:"
+    console.print(Text(label, style="bold yellow" if warning else "bold red"))
+    console.print(Text(message), soft_wrap=True)
+    for identifier in dict.fromkeys(identifiers):
+        console.print(Text.assemble("Affected: ", (identifier, "bold")), soft_wrap=True)
 
 
 def heading(title: str) -> None:

@@ -94,7 +94,7 @@ def test_preflight_failure_panel(monkeypatch):
     result = CliRunner().invoke(cli.app, ["run", "--mode", "check"])
     assert result.exit_code == 1
     assert "Status: preflight failed" in unstyle(result.output)
-    assert "Error: Check gmuse auth status." in unstyle(result.output)
+    assert "Error:\nCheck gmuse auth status." in unstyle(result.output)
     assert "Candidate Inspect log:" not in unstyle(result.output)
 
 
@@ -186,9 +186,9 @@ def test_validation_groups_repeated_asset_diagnostics(monkeypatch):
     result = CliRunner().invoke(cli.app, ["validate"])
     assert result.exit_code == 1
     assert unstyle(result.output).count("Reconstruct fixture") == 1
-    assert "Affected: fixture-a, fixture-b" in unstyle(result.output)
+    assert "Affected: fixture-a" in unstyle(result.output)
+    assert "Affected: fixture-b" in unstyle(result.output)
     assert "Error:" in unstyle(result.output)
-    assert "Validation failed" in unstyle(result.output)
 
 
 def test_narrow_preflight_keeps_status_readable(monkeypatch):
@@ -233,3 +233,42 @@ def test_color_disabled_terminal_preserves_bold_labels(monkeypatch, disable):
     assert "\x1b[1mView candidates:" in result.output
     assert "\x1b[32m" not in result.output
     assert "\x1b[1;32m" not in result.output
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_long_failure_paths_remain_copyable(monkeypatch, tmp_path, terminal):
+    monkeypatch.setenv("COLUMNS", "32")
+    if terminal:
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        monkeypatch.delenv("TERM", raising=False)
+    else:
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+    path = tmp_path / ("long-directory-" * 8) / "instructions.md"
+    result = CliRunner().invoke(
+        cli.app,
+        ["run", "--mode", "check", "--repository-instructions", str(path)],
+        color=True,
+    )
+    assert result.exit_code == 2
+    assert str(path) in unstyle(result.output)
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_validation_issue_paths_remain_copyable(monkeypatch, terminal):
+    from tools.evals.gmuse_evals.models import ValidationIssue
+    from tools.evals.gmuse_evals.validate import validate_suite
+
+    monkeypatch.setenv("COLUMNS", "32")
+    if terminal:
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        monkeypatch.delenv("TERM", raising=False)
+    else:
+        monkeypatch.delenv("FORCE_COLOR", raising=False)
+    path = "/tmp/" + "long-directory/" * 8 + "fixture.toml"
+    validated = validate_suite("evals", "smoke")
+    validated.report.status = "failed"
+    validated.report.errors = [ValidationIssue(message="Invalid asset", path=path)]
+    monkeypatch.setattr(cli, "validate_suite", lambda *a, **k: validated)
+    result = CliRunner().invoke(cli.app, ["validate"], color=True)
+    assert result.exit_code == 1
+    assert path in unstyle(result.output)

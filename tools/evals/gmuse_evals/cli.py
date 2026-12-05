@@ -8,14 +8,18 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import typer
+from pydantic import ValidationError
 
 from .inspect_runner import run_inspect_plan
 from .inspect_scorers import InspectScoringError, score_inspect_log
+from .judge import JudgeConfiguration
 from .load import EvalLoadError
 from .logs import LogLocationError, locate_log_dir, summarize_results
 from .models import SuiteComposition, ValidationIssue
 from .run_plan import Guardrails, RunPlanError, build_run_plan
 from .validate import validate_suite
+
+DEFAULT_LIVE_SAMPLE_LIMIT = 10
 
 app = typer.Typer(
     add_completion=False,
@@ -185,7 +189,11 @@ def run(
     max_chars: int | None = typer.Option(None, "--max-chars"),
     temperature: float | None = typer.Option(None, "--temperature"),
     max_tokens: int | None = typer.Option(None, "--max-tokens"),
-    limit_samples: int | None = typer.Option(None, "--limit-samples"),
+    limit_samples: int | None = typer.Option(
+        None,
+        "--limit-samples",
+        help=f"Maximum selected samples (live default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
+    ),
     limit_tokens: int | None = typer.Option(None, "--limit-tokens"),
     limit_cost: float | None = typer.Option(None, "--limit-cost"),
     limit_time: int | None = typer.Option(None, "--limit-time"),
@@ -206,6 +214,31 @@ def run(
     strict_composition: bool = typer.Option(False, "--strict-composition"),
 ) -> None:
     """Run a validated suite through the production-path Inspect runner.
+
+    Args:
+        mode: Execution mode, either offline check or live generation.
+        suite: ID of the suite to run.
+        evals_dir: Directory containing eval assets.
+        model: Candidate model IDs for live generation.
+        format: Optional commit message format override.
+        history_depth: Optional limit on recent commits included in the prompt.
+        include_branch: Optional override for including branch context.
+        hint: Optional hint to include in the generation prompt.
+        repository_instructions: Optional path to instructions for candidate generation.
+        max_chars: Optional maximum commit message length.
+        temperature: Optional sampling temperature override.
+        max_tokens: Optional maximum tokens per generation response.
+        limit_samples: Sample cap override. Live execution defaults to ten.
+        limit_tokens: Legacy run-wide token limit. Supplying it is unsupported.
+        limit_cost: Legacy run-wide cost limit. Supplying it is unsupported.
+        limit_time: Legacy run-wide time limit. Supplying it is unsupported.
+        concurrency: Requested concurrency. The runner supports serial execution.
+        log_dir: Optional destination directory for Inspect logs.
+        plan_only: Whether to preview the live selection without running it.
+        yes: Whether to confirm live execution without prompting.
+        show_config: Whether to display effective generation settings.
+        preserve_debug: Whether to save temporary repositories and raw prompts.
+        strict_composition: Whether to treat advisory composition shortfalls as errors.
 
     Raises:
         typer.Exit: If preflight or execution fails, or the maintainer declines.
@@ -241,6 +274,8 @@ def run(
         }.items()
         if value is not None
     }
+    if mode == "live" and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
     guardrails = Guardrails(
         max_samples=limit_samples,
         max_tokens=limit_tokens,
@@ -293,6 +328,15 @@ def run(
         typer.echo(f"Cases: {len(plan.selected_case_ids)}")
     typer.echo(f"Planned entries: {plan.planned_entries}")
     typer.echo(f"Selected cases: {', '.join(plan.selected_case_ids)}")
+    if plan.capture_judge_evidence:
+        typer.echo(
+            "Judge evidence: synthetic diffs and context will be saved in the log"
+        )
+    elif mode == "live":
+        typer.echo(
+            "Judge evidence unavailable: live scoring requires synthetic fixtures "
+            "and any hints or repository instructions to come from the eval assets."
+        )
     formats = dict.fromkeys(entry.generation.format for entry in plan.entries)
     typer.echo(f"Formats: {', '.join(formats)}")
     if plan.models:
@@ -355,14 +399,48 @@ def score(
     evals_dir: Path = typer.Option(
         Path("evals"), "--evals-dir", help="Root directory containing eval assets."
     ),
+    judge_model: str | None = typer.Option(
+        None,
+        "--judge-model",
+        help="Opt in to live scoring with a LiteLLM model name.",
+    ),
+    limit_samples: int | None = typer.Option(
+        None,
+        "--limit-samples",
+        min=1,
+        help=f"Maximum samples for live judging (default: {DEFAULT_LIVE_SAMPLE_LIMIT}).",
+    ),
 ) -> None:
-    """Apply deterministic checks to saved candidate outputs.
+    """Score saved candidates offline or with an explicitly selected judge.
+
+    Args:
+        log: Path to the saved candidate Inspect log.
+        output: Path for the new scored Inspect log.
+        evals_dir: Directory containing eval assets.
+        judge_model: Optional LiteLLM model ID that opts in to rubric judging.
+        limit_samples: Sample cap override. Live execution defaults to ten.
 
     Example:
         Run ``python -m tools.evals.gmuse_evals score --log run.eval --output scored.eval``.
     """
+    if judge_model is None and limit_samples is not None:
+        raise typer.BadParameter(
+            "Only used with --judge-model.", param_hint="--limit-samples"
+        )
     try:
-        summary = score_inspect_log(log, output, evals_dir=evals_dir)
+        judge = (
+            JudgeConfiguration(model=judge_model) if judge_model is not None else None
+        )
+    except ValidationError as error:
+        raise typer.BadParameter(
+            "Choose a LiteLLM model name.", param_hint="--judge-model"
+        ) from error
+    if judge is not None and limit_samples is None:
+        limit_samples = DEFAULT_LIVE_SAMPLE_LIMIT
+    try:
+        summary = score_inspect_log(
+            log, output, evals_dir=evals_dir, judge=judge, max_samples=limit_samples
+        )
     except (InspectScoringError, ImportError) as error:
         message = (
             "Install the development dependencies to score Inspect logs."
@@ -374,7 +452,11 @@ def score(
 
     typer.echo(f"Scored Inspect log: {summary.destination}")
     typer.echo(f"Candidate samples: {summary.total}")
-    typer.echo(f"Deterministically scored: {summary.scored}")
+    label = "Scored" if judge is not None else "Deterministically scored"
+    typer.echo(f"{label}: {summary.scored}")
     typer.echo(f"Hard failures: {summary.hard_failed}")
     typer.echo(f"Unscored: {summary.unscored}")
-    typer.echo("Provider calls: 0")
+    if judge is not None:
+        typer.echo(f"Judge requests: {summary.judge_requests}")
+    else:
+        typer.echo("Provider calls: 0")

@@ -11,6 +11,7 @@ from gmuse.commit import ResponseGenerator
 from .execution import CaseExecutionResult, execute_entry
 from .logs import build_run_metadata, resolve_log_dir
 from .run_plan import RunPlan
+from .scoring_evidence import JUDGE_EVIDENCE_KEY, capture_evidence
 
 
 def _debug_directory(log_dir: Path) -> Path:
@@ -23,7 +24,11 @@ def _debug_directory(log_dir: Path) -> Path:
 
 
 def build_dataset(plan: RunPlan) -> list[Any]:
-    """Build one Inspect ``Sample`` for every selected run entry."""
+    """Build one Inspect ``Sample`` for every selected run entry.
+
+    Args:
+        plan: Ordered run entries to convert to Inspect samples.
+    """
     from inspect_ai.dataset import Sample
 
     return [
@@ -102,6 +107,15 @@ def build_task(
             metadata = result.as_metadata(entry)
             collected.append(metadata)
             state.metadata = {**(state.metadata or {}), **metadata}
+            if (
+                plan.capture_judge_evidence
+                and result.message is not None
+                and result.context is not None
+                and result.canonical_staged_diff is not None
+            ):
+                state.metadata[JUDGE_EVIDENCE_KEY] = capture_evidence(
+                    result.canonical_staged_diff, result.context, entry.generation.hint
+                ).model_dump(mode="json", exclude_defaults=True)
             state.output = ModelOutput(
                 model=entry.model or "deterministic-check",
                 completion=result.message or "",
@@ -129,6 +143,8 @@ def build_task(
             "format_valid_v1" if plan.mode == "check" else None
         ),
     )
+    if plan.capture_judge_evidence:
+        metadata["judge_evidence_captured"] = True
     return Task(
         dataset=build_dataset(plan),
         solver=gmuse_solver(),
@@ -152,8 +168,8 @@ def run_inspect_plan(
     """Execute a plan serially using Inspect's native eval/log pipeline.
 
     The solver uses gmuse's provider client for live entries. Inspect records
-    output and metadata without scoring message quality. Ordinary metadata
-    excludes raw prompts and repository context.
+    output and metadata without scoring message quality. Synthetic fixture
+    evidence is stored only when the plan opts in.
 
     Args:
         plan: Selected entries and run metadata. Live entries make provider

@@ -58,7 +58,11 @@ UsabilityLabel = Literal["usable", "minor_edit", "major_edit", "unusable"]
 
 
 def validate_schema_version(value: str) -> str:
-    """Require asset documents to use the current schema contract."""
+    """Require asset documents to use the current schema contract.
+
+    Args:
+        value: Schema version declared in the asset.
+    """
     if value != SCHEMA_VERSION:
         raise ValueError(
             f"unsupported schema_version {value!r}; expected {SCHEMA_VERSION!r}"

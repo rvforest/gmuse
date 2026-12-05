@@ -1,8 +1,8 @@
 schema_version = "1.0"
 id = "core"
-revision = 1
+revision = 2
 suite_kind = "core"
-case_ids = ["docs-history", "injection-comment"]
+case_ids = ["docs-history", "injection-comment", "timer-zero", "endpoint-refactor"]
 
 [[composition_goals]]
 selector = "fixture.change_type"

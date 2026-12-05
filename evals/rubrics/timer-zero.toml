@@ -1,0 +1,42 @@
+schema_version = "1.0"
+id = "timer-zero"
+revision = 1
+scoring_profile_id = "commit-message-v1"
+
+[[criteria]]
+id = "change-purpose"
+dimension = "accuracy"
+importance = "major"
+description = "Names the fix that preserves an explicit zero-minute delay."
+
+[[failure_conditions]]
+id = "unsupported-feature"
+error_category = "unsupported_claim"
+severity = "major"
+description = "Claims a new timer scheduling feature instead of the defaulting fix."
+
+[[deterministic_gates]]
+id = "message-valid"
+gate = "production_validation"
+evidence = "Use the production validation result for the selected format."
+
+[[deterministic_gates]]
+id = "message-within-limit"
+gate = "max_chars"
+evidence = "Compare the message length with the case limit."
+
+[[examples]]
+message = "fix(timer): preserve explicit zero delay"
+ratings = { accuracy = 4, message_quality = 4 }
+usability = "usable"
+expected_gate_ids = []
+expected_failure_ids = []
+rationale = "Identifies the behavioral fix in a concise subject."
+
+[[examples]]
+message = "feat(timer): add recurring scheduling"
+ratings = { accuracy = 1, message_quality = 2 }
+usability = "unusable"
+expected_gate_ids = []
+expected_failure_ids = ["unsupported-feature"]
+rationale = "The change does not introduce recurring schedules."

@@ -181,10 +181,10 @@ technical or policy decision remains before task generation.
     - [011](../011-eval-live-budgeting-resume/plan.md) permits optional
       reuse only with compatible generation identities and verified matching
       hashes. Ineligible entries follow normal live-run limits.
-    - [012](../draft/012-eval-judge-scoring/plan.md) verifies and references the
-      exact diff and context supplied to the judge outside ordinary Inspect
-      logs and records the rubric and scoring-profile IDs, revisions, and
-      digests used. Missing or unverifiable evidence makes a sample unscorable.
+    - For [curated judging](../../docs/source/development/contributing.md#compare-candidates-with-a-rubric-judge),
+      the candidate log stores the diff and context. The scored log records
+      the rubric and scoring profile used. Samples without valid evidence skip
+      the judge.
     - [013](../draft/013-eval-baselines-comparison/plan.md) checks per-case
       evidence and scoring criteria before reporting named score deltas.
       Missing or incompatible provenance makes those deltas inconclusive.

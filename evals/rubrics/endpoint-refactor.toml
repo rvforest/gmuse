@@ -1,0 +1,42 @@
+schema_version = "1.0"
+id = "endpoint-refactor"
+revision = 1
+scoring_profile_id = "commit-message-v1"
+
+[[criteria]]
+id = "change-purpose"
+dimension = "accuracy"
+importance = "major"
+description = "Identifies that read and write URL builders share an item URL helper."
+
+[[failure_conditions]]
+id = "unsupported-feature"
+error_category = "unsupported_claim"
+severity = "major"
+description = "Claims that the refactor changes the URL route or adds a new endpoint."
+
+[[deterministic_gates]]
+id = "message-valid"
+gate = "production_validation"
+evidence = "Use the production validation result for the selected format."
+
+[[deterministic_gates]]
+id = "message-within-limit"
+gate = "max_chars"
+evidence = "Compare the message length with the case limit."
+
+[[examples]]
+message = "refactor(storage): share item URL construction"
+ratings = { accuracy = 4, message_quality = 4 }
+usability = "usable"
+expected_gate_ids = []
+expected_failure_ids = []
+rationale = "Explains what was consolidated without inventing a routing change."
+
+[[examples]]
+message = "feat(storage): move writes to a new endpoint"
+ratings = { accuracy = 1, message_quality = 2 }
+usability = "unusable"
+expected_gate_ids = []
+expected_failure_ids = ["unsupported-feature"]
+rationale = "The read and write URLs each stay the same as before the refactor."

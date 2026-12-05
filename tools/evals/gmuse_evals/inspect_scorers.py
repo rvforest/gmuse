@@ -1,4 +1,4 @@
-"""Plan and attach gmuse scoring to saved Inspect candidate logs."""
+"""Score saved gmuse candidates using Inspect’s native workflow."""
 
 from __future__ import annotations
 
@@ -8,16 +8,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from .judge import JudgeConfiguration
 from .logs import EVAL_SCHEMA_VERSION
-from .scoring import score_deterministic
+from .results import ResolvedCase
+from .scoring import score_deterministic, score_with_judge
 from .validate import validate_suite
 
 if TYPE_CHECKING:
     from inspect_ai.log import EvalLog
 
 DETERMINISTIC_SCORER_NAME = "gmuse_deterministic"
+JUDGE_SCORER_NAME = "gmuse_judge"
 
 
 class InspectScoringError(ValueError):
@@ -33,6 +36,7 @@ class InspectScoringSummary:
     unscored: int
     hard_failed: int
     destination: Path
+    judge_requests: int = 0
 
 
 def _paths(source: Path, destination: Path) -> tuple[Path, Path]:
@@ -53,10 +57,10 @@ def _paths(source: Path, destination: Path) -> tuple[Path, Path]:
     return source, destination
 
 
-def _candidate_records(
+def _candidate_log(
     source: Path,
     evals_dir: Path,
-) -> tuple[EvalLog, dict[tuple[int | str, int], dict[str, Any]]]:
+) -> tuple[EvalLog, dict[str, ResolvedCase]]:
     from inspect_ai.log import read_eval_log
 
     try:
@@ -72,7 +76,8 @@ def _candidate_records(
     if not log.samples:
         raise InspectScoringError("The Inspect log has no original candidate samples.")
     if log.eval.model_roles or any(
-        DETERMINISTIC_SCORER_NAME in (sample.scores or {}) for sample in log.samples
+        {DETERMINISTIC_SCORER_NAME, JUDGE_SCORER_NAME}.intersection(sample.scores or {})
+        for sample in log.samples
     ):
         raise InspectScoringError("Provide an original gmuse candidate runner log.")
     suite_id = run_metadata.get("suite_id")
@@ -90,20 +95,12 @@ def _candidate_records(
         raise InspectScoringError(
             "The eval suite revision differs from the runner log."
         )
-    cases = {resolved.case.id: resolved for resolved in validated.resolved_cases}
-
-    records = {}
-    for sample in log.samples:
-        case_id = sample.metadata.get("case_id")
-        resolved = cases.get(case_id) if isinstance(case_id, str) else None
-        record = score_deterministic(sample.metadata, run_metadata, resolved)
-        key = (sample.id, sample.epoch)
-        if key in records:
-            raise InspectScoringError(
-                "The candidate log contains duplicate sample identities."
-            )
-        records[key] = record
-    return log, records
+    identities = {(sample.id, sample.epoch) for sample in log.samples}
+    if len(identities) != len(log.samples):
+        raise InspectScoringError(
+            "The candidate log contains duplicate sample identities."
+        )
+    return log, {case.case.id: case for case in validated.resolved_cases}
 
 
 @contextmanager
@@ -131,18 +128,30 @@ def _reserve_destination(destination: Path) -> Iterator[None]:
 
 def _attach_scores(
     log: EvalLog,
-    samples: dict[tuple[int | str, int], dict[str, Any]],
+    cases: dict[str, ResolvedCase],
     name: str,
+    judge: JudgeConfiguration | None,
 ) -> EvalLog:
     from inspect_ai import score
     from inspect_ai.scorer import Score, Scorer, Target, scorer
     from inspect_ai.solver import TaskState
 
+    run_metadata = log.metadata or {}
+
     @scorer(metrics=[], name=name)
     def gmuse_score() -> Scorer:
         async def score_sample(state: TaskState, target: Target) -> Score:
-            result = samples[(state.sample_id, state.epoch)]
-            return Score(value=result["scoring_status"], metadata=result)
+            sample = state.metadata
+            case_id = sample.get("case_id")
+            case = cases.get(case_id) if isinstance(case_id, str) else None
+            record = score_deterministic(sample, run_metadata, case)
+            if judge is not None:
+                await score_with_judge(record, sample, case, judge)
+                if record["scoring_status"] == "unscored":
+                    return Score.unscored(
+                        reason=record["unscored_reason"], metadata=record
+                    )
+            return Score(value=record["scoring_status"], metadata=record)
 
         return score_sample
 
@@ -170,17 +179,21 @@ def _publish(log: EvalLog, destination: Path) -> None:
 
 
 def _summary(
-    samples: dict[tuple[int | str, int], dict[str, Any]],
-    destination: Path,
+    log: EvalLog, scorer_name: str, destination: Path
 ) -> InspectScoringSummary:
-    records = list(samples.values())
+    records = [
+        sample.scores[scorer_name].metadata or {}
+        for sample in log.samples or []
+        if sample.scores and scorer_name in sample.scores
+    ]
     scored = sum(record["scoring_status"] == "scored" for record in records)
     return InspectScoringSummary(
-        total=len(records),
+        total=len(log.samples or []),
         scored=scored,
-        unscored=len(records) - scored,
+        unscored=len(log.samples or []) - scored,
         hard_failed=sum(bool(record["hard_failure_gates"]) for record in records),
         destination=destination,
+        judge_requests=sum(record.get("judge_requested") is True for record in records),
     )
 
 
@@ -189,13 +202,17 @@ def score_inspect_log(
     destination: Path,
     *,
     evals_dir: Path = Path("evals"),
+    judge: JudgeConfiguration | None = None,
+    max_samples: int | None = None,
 ) -> InspectScoringSummary:
-    """Score a saved candidate run without making provider calls.
+    """Score saved candidate outputs, optionally using a curated-fixture judge.
 
     Args:
         source: An original gmuse candidate log on the local filesystem.
         destination: A new, distinct path ending in ``.eval``.
         evals_dir: Directory containing the suite and case assets.
+        judge: Explicit model and settings for optional live judging.
+        max_samples: Maximum selected samples for a live judging run.
 
     Returns:
         Scoring counts and the path of the new Inspect log.
@@ -205,7 +222,26 @@ def score_inspect_log(
             the destination cannot be reserved or written.
     """
     source, destination = _paths(source, destination)
-    log, samples = _candidate_records(source, evals_dir)
+    log, cases = _candidate_log(source, evals_dir)
+    name = DETERMINISTIC_SCORER_NAME
+    if judge is not None:
+        if max_samples is None or max_samples < 1:
+            raise InspectScoringError(
+                "Live judging requires a positive --limit-samples."
+            )
+        selected = len(log.samples or [])
+        if selected > max_samples:
+            raise InspectScoringError(
+                f"Selected samples {selected} exceed --limit-samples {max_samples}."
+            )
+        if (log.metadata or {}).get("judge_evidence_captured") is not True:
+            raise InspectScoringError(
+                "Live judging requires a log from a live run of synthetic fixtures "
+                "with hints and repository instructions from the eval assets. "
+                "This log can be scored offline."
+            )
+        name = JUDGE_SCORER_NAME
     with _reserve_destination(destination):
-        _publish(_attach_scores(log, samples, DETERMINISTIC_SCORER_NAME), destination)
-    return _summary(samples, destination)
+        scored = _attach_scores(log, cases, name, judge)
+        _publish(scored, destination)
+    return _summary(scored, name, destination)

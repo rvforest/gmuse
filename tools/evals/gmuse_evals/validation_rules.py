@@ -34,6 +34,9 @@ def _issue(code: str, message: str, asset_id: str) -> ValidationIssue:
 def validate_provenance(fixture: EvalFixture) -> list[ValidationIssue]:
     """Validate origin-specific attribution without claiming legal approval.
 
+    Args:
+        fixture: Fixture whose origin and attribution metadata are checked.
+
     Example:
         >>> validate_provenance(fixture)
         []
@@ -183,6 +186,9 @@ def _is_spdx_expression(value: str) -> bool:
 def validate_safety(item: ResolvedCase) -> list[ValidationIssue]:
     """Validate injection taxonomy and nonfunctional secret-like test data.
 
+    Args:
+        item: Resolved case and fixture containing the safety evidence.
+
     Example:
         >>> validate_safety(resolved_case)
         []
@@ -269,6 +275,9 @@ def validate_safety(item: ResolvedCase) -> list[ValidationIssue]:
 def validate_history(item: ResolvedCase) -> list[ValidationIssue]:
     """Ensure requested commit history exists in the fixture.
 
+    Args:
+        item: Resolved case with its requested depth and fixture history.
+
     Example:
         >>> validate_history(resolved_case)
         []
@@ -289,6 +298,9 @@ def validate_history(item: ResolvedCase) -> list[ValidationIssue]:
 def validate_profile(profile: ScoringProfile) -> list[ValidationIssue]:
     """Validate profile semantics that span nested records.
 
+    Args:
+        profile: Scoring profile whose nested examples are checked.
+
     Example:
         >>> validate_profile(profile)
         []
@@ -307,6 +319,9 @@ def validate_profile(profile: ScoringProfile) -> list[ValidationIssue]:
 
 def validate_rubric(item: ResolvedCase) -> list[ValidationIssue]:
     """Validate one case rubric against its scoring profile and context.
+
+    Args:
+        item: Resolved case with its rubric, scoring profile, and context.
 
     Example:
         >>> validate_rubric(resolved_case)
@@ -468,6 +483,9 @@ def validate_rubric(item: ResolvedCase) -> list[ValidationIssue]:
 
 def validate_reconstruction(fixture: EvalFixture) -> list[ValidationIssue]:
     """Reconstruct a fixture and compare exact staged metadata.
+
+    Args:
+        fixture: Fixture to reconstruct and compare with its expected diff.
 
     Example:
         >>> validate_reconstruction(fixture)

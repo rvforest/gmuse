@@ -4,11 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from hashlib import sha256
 from typing import Any
 
+from pydantic import ValidationError
+
 from .deterministic_checks import run_deterministic_checks
+from .errors import classify_error
 from .inspect_adapter import stable_asset_digest
+from .judge import (
+    JudgeConfiguration,
+    JudgeResponseError,
+    build_judge_prompt,
+    parse_judge_response,
+)
 from .results import ResolvedCase
+from .scoring_evidence import JUDGE_EVIDENCE_KEY, JudgeEvidence
 from .taxonomy import SCORING_SCHEMA_VERSION, TAXONOMY_VERSION
 
 
@@ -78,7 +89,6 @@ def score_deterministic(
         "rubric_identity": None,
         "scoring_profile_identity": None,
         "fixture_asset_digest": None,
-        "assessment_evidence_ref": None,
         "deterministic_checks": [],
         "hard_failure_gates": [],
         "quality_errors": [],
@@ -86,9 +96,6 @@ def score_deterministic(
         "judge_configuration": None,
         "judge_result": None,
         "judge_operational_error": None,
-        "judge_input_controls": None,
-        "self_judged": None,
-        "calibration_report_id": None,
         "effective_ratings": {
             "accuracy": None,
             "message_quality": None,
@@ -167,3 +174,119 @@ def score_deterministic(
         derived_from="deterministic_checks",
     )
     return record
+
+
+def _judge_failure(record: dict[str, Any], reason: str) -> None:
+    record.update(
+        scoring_status="unscored",
+        unscored_reason=reason,
+        judge_status="failed",
+        operational_errors=[reason],
+        judge_operational_error={"category": reason},
+    )
+
+
+async def score_with_judge(
+    record: dict[str, Any],
+    sample: dict[str, Any],
+    case: ResolvedCase | None,
+    configuration: JudgeConfiguration,
+) -> None:
+    """Judge an eligible sample once and add the validated result to its score.
+
+    Args:
+        record: Deterministic score record to update in place.
+        sample: Saved candidate metadata, including the generated message and judge evidence.
+        case: Resolved assets for the candidate, or None if unavailable.
+        configuration: Judge model, timeout, and response token limit.
+    """
+    from inspect_ai.model import (
+        ChatMessageSystem,
+        ChatMessageUser,
+        GenerateConfig,
+    )
+
+    from .judge_provider import get_judge_model
+
+    record.update(
+        scoring_mode="judge",
+        judge_configuration=configuration.model_dump(mode="json"),
+        judge_status="not_eligible",
+    )
+    if record["scoring_status"] == "unscored" or case is None:
+        return
+    if record["hard_failure_gates"]:
+        record["judge_status"] = "skipped_hard_failure"
+        return
+    if case.fixture.origin != "synthetic" or JUDGE_EVIDENCE_KEY not in sample:
+        _judge_failure(record, "missing_curated_judge_evidence")
+        return
+    try:
+        evidence = JudgeEvidence.model_validate(sample[JUDGE_EVIDENCE_KEY], strict=True)
+    except ValidationError:
+        _judge_failure(record, "invalid_judge_evidence")
+        return
+    if (
+        sha256(evidence.staged_diff.encode("utf-8")).hexdigest()
+        != case.fixture.expected_staged_diff_sha256
+        or sample.get("format") not in case.case.formats
+    ):
+        _judge_failure(record, "invalid_judge_evidence")
+        return
+
+    prompt = build_judge_prompt(
+        evidence,
+        case,
+        message=sample["generated_message"],
+        format_name=sample["format"],
+        max_chars=sample["max_chars"],
+    )
+    try:
+        model = get_judge_model(configuration.model)
+        record["judge_requested"] = True
+        output = await model.generate(
+            [
+                ChatMessageSystem(content=prompt.system),
+                ChatMessageUser(content=prompt.user),
+            ],
+            config=GenerateConfig(
+                max_retries=0,
+                timeout=configuration.timeout,
+                max_tokens=configuration.max_tokens,
+            ),
+        )
+    except Exception as error:
+        _judge_failure(record, classify_error(error).category)
+        return
+    if not output.completion.strip():
+        _judge_failure(record, "empty_response")
+        return
+    try:
+        result = parse_judge_response(
+            output.completion, style_context_applicable=prompt.style_context_applicable
+        )
+    except JudgeResponseError:
+        _judge_failure(record, "judge_parse_error")
+        return
+    record["hard_failure_gates"].extend(
+        {
+            "gate": finding,
+            "source": "judge_result",
+            "evidence": "The rubric judge identified this hard failure.",
+        }
+        for finding in result.hard_failure_findings
+    )
+    hard_failed = bool(record["hard_failure_gates"])
+    record.update(
+        judge_status="completed",
+        judge_result=result.model_dump(mode="json"),
+        quality_errors=sorted(
+            set(record["quality_errors"]) | set(result.quality_errors)
+        ),
+        effective_ratings={
+            **result.scores.model_dump(),
+            "usability": "unusable" if hard_failed else result.usability,
+            "hard_failed": hard_failed,
+            "derived_from": "judge_result",
+        },
+    )

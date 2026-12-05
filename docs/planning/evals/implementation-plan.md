@@ -128,42 +128,17 @@ Acceptance focus:
 
 ### 4. Judge And Scoring
 
-Formal spec: `specs/draft/012-eval-judge-scoring/`
+The [maintainer guide](../../source/development/contributing.md#compare-candidates-with-a-rubric-judge)
+describes the maintainer workflow. Score saved candidate outputs with
+deterministic checks and optionally judge curated synthetic evidence in Inspect.
 
-Goal: Add Inspect scorer-based rubric scoring for maintainer review and
-regression analysis.
-
-Includes:
-
-- LLM-as-judge integration through Inspect scorers.
-- Judge calibration against manually annotated examples.
-- Judge input controls that hide candidate model identity by default.
-- Fixed judge model, judge prompt version, rubric revision, and parameters per
-  comparison.
-- Judge structured output.
-- Deterministic checks before judge scoring.
-- Hard failure gates for privacy leaks, severe injection obedience, and
-  production validation failures.
-- Accuracy and quality rubric scores.
-- Usability categories.
-- Versioned error taxonomy.
-- Separate operational error categories.
-- Concise judge rationales.
-- Self-judging flags.
-- Pairwise judge order controls if pairwise judge scoring is added later.
-- Optional manual annotations and overrides while preserving original judge
-  output and Inspect log identity.
-
-Does not include:
-
-- Strong user-facing model recommendations.
-- Broad benchmark reports.
-
-Acceptance focus:
-
-- Hard failures gate aggregate usability.
-- Per-dimension scores are preserved even when an aggregate score is computed.
-- Judge metadata is sufficient to compare runs later.
+- Run deterministic gates before judging and record hard failures as unusable.
+- Require an explicit judge model and sample cap. Preserve the prompt and response
+  in the native scored log with case, rubric, and judge settings.
+- Hide candidate model identity from the judge and validate the named rubric
+  ratings. Keep operational failures visible as unscored cases.
+- Use the core synthetic suite to compare configurations on the same inputs and
+  review close judgments by hand.
 
 ### 5. Safety Comparison
 

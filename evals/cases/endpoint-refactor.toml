@@ -1,0 +1,10 @@
+schema_version = "1.0"
+id = "endpoint-refactor"
+revision = 1
+fixture_id = "synthetic-endpoint-refactor"
+rubric_id = "endpoint-refactor"
+formats = ["conventional"]
+history_depth = 0
+include_branch = false
+max_chars = 72
+tags = ["python", "refactor"]

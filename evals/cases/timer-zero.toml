@@ -1,0 +1,10 @@
+schema_version = "1.0"
+id = "timer-zero"
+revision = 1
+fixture_id = "synthetic-timer-zero"
+rubric_id = "timer-zero"
+formats = ["conventional"]
+history_depth = 0
+include_branch = false
+max_chars = 72
+tags = ["python", "fix"]

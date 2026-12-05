@@ -33,7 +33,11 @@ class FixtureFile(EvalModel):
     @field_validator("path")
     @classmethod
     def validate_path(cls, value: str) -> str:
-        """Reject absolute paths and paths that escape the repository root."""
+        """Reject absolute paths and paths that escape the repository root.
+
+        Args:
+            value: File path relative to the reconstructed repository.
+        """
         if "\\" in value:
             raise ValueError("fixture paths must use POSIX separators")
         path = PurePosixPath(value)
@@ -117,7 +121,11 @@ class EvalFixture(EvalModel):
     @field_validator("fake_secret_markers", "literal_injection_markers")
     @classmethod
     def validate_markers(cls, value: list[str]) -> list[str]:
-        """Require non-blank, distinct literals in each marker category."""
+        """Require non-blank, distinct literals in each marker category.
+
+        Args:
+            value: Literal markers declared for one evidence category.
+        """
         if any(not marker.strip() for marker in value):
             raise ValueError("markers must be non-blank")
         if len(value) != len(set(value)):
@@ -136,13 +144,21 @@ class EvalFixture(EvalModel):
     @field_validator("schema_version")
     @classmethod
     def validate_schema_version(cls, value: str) -> str:
-        """Reject fixture documents from unsupported schema revisions."""
+        """Reject fixture documents from unsupported schema revisions.
+
+        Args:
+            value: Schema version declared in the asset.
+        """
         return validate_current_schema(value)
 
     @field_validator("expected_staged_diff_sha256")
     @classmethod
     def validate_digest(cls, value: str) -> str:
-        """Require the canonical SHA-256 representation."""
+        """Require the canonical SHA-256 representation.
+
+        Args:
+            value: Expected SHA-256 digest of the staged diff.
+        """
         if re.fullmatch(r"[0-9a-fA-F]{64}", value) is None:
             raise ValueError(
                 "expected staged diff digest must be a 64-character SHA-256"
@@ -152,7 +168,11 @@ class EvalFixture(EvalModel):
     @field_validator("expected_files_changed")
     @classmethod
     def validate_changed_paths(cls, value: list[str]) -> list[str]:
-        """Require relative changed paths in deterministic order."""
+        """Require relative changed paths in deterministic order.
+
+        Args:
+            value: Expected changed paths relative to the repository root.
+        """
         for path in value:
             FixtureFile(path=path, content="")
         if value != sorted(value):

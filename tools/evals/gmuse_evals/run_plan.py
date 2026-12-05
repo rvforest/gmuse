@@ -187,6 +187,7 @@ class RunPlan:
         guardrails: Limits used to validate and cap the plan.
         overrides: Caller-provided generation overrides. Non-None values take
             precedence over case or fixture settings and production defaults.
+        capture_judge_evidence: Whether the live selection can save curated evidence.
 
     Example:
         >>> from .validate import validate_suite
@@ -202,6 +203,7 @@ class RunPlan:
     planned_entries: int
     guardrails: Guardrails = field(default_factory=Guardrails)
     overrides: dict[str, Any] = field(default_factory=dict)
+    capture_judge_evidence: bool = False
 
     @property
     def selected_case_ids(self) -> tuple[str, ...]:
@@ -357,6 +359,11 @@ def build_run_plan(
             "live evals require an explicit --limit-samples guardrail greater than zero"
         )
     resolved_overrides = dict(overrides or {})
+    capture_judge_evidence = (
+        mode == "live"
+        and not {"hint", "repository_instructions"}.intersection(resolved_overrides)
+        and all(item.fixture.origin == "synthetic" for item in validated.resolved_cases)
+    )
     entries: list[RunEntry] = []
     selected_models = models or (None,)
     for item in validated.resolved_cases:
@@ -397,6 +404,7 @@ def build_run_plan(
         planned_entries=planned_entries,
         guardrails=limits,
         overrides=resolved_overrides,
+        capture_judge_evidence=capture_judge_evidence,
     )
 
 

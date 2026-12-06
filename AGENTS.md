@@ -8,7 +8,7 @@ This file provides essential project information and development standards for c
 - **Repository**: https://github.com/rvforest/gmuse
 - **Documentation**: https://gmuse.readthedocs.io
 - **License**: MIT
-- **Python Version**: 3.11+
+- **Python Version**: 3.11.5+
 - **Main Dependencies**: No runtime dependencies by default. Development and documentation dependencies are defined in `pyproject.toml` (dev: Ruff, pyrefly, pytest, pytest-cov, pre-commit, nox; docs: Sphinx, myst-parser, furo, sphinx-autodoc2)
 
 ### Key Features
@@ -39,7 +39,7 @@ The project follows a standard layout:
 
 ### Development Environment Setup
 
-1. **Prerequisites**: Python 3.11+, Git, uv package manager
+1. **Prerequisites**: Python 3.11.5+, Git, uv package manager
 2. **Setup**: Run `uv sync` to create virtual environment and install dependencies
 3. **Workflow**: Create feature branches, make changes, test, commit, and open PRs
 

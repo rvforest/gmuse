@@ -1,6 +1,7 @@
 """Unit tests for gmuse.llm module."""
 
 import os
+from types import SimpleNamespace
 from unittest import mock
 
 import io
@@ -25,6 +26,26 @@ def test_completion_usage_uses_available_counts_for_an_omitted_total() -> None:
     usage = completion_usage(ModelResponse(usage={"prompt_tokens": 12}))
     assert usage is not None
     assert usage.prompt_tokens == usage.total_tokens == 12
+
+
+def test_completion_usage_reads_attribute_only_usage() -> None:
+    response = ModelResponse()
+    setattr(
+        response,
+        "usage",
+        SimpleNamespace(
+            prompt_tokens=7,
+            completion_tokens=2,
+            total_tokens=9,
+            prompt_tokens_details=None,
+            completion_tokens_details=None,
+        ),
+    )
+    usage = completion_usage(response)
+    assert usage is not None
+    assert usage.prompt_tokens == 7
+    assert usage.completion_tokens == 2
+    assert usage.total_tokens == 9
 
 
 class TestDetectProvider:

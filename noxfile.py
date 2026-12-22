@@ -16,6 +16,10 @@ CLEAN_TAG = "clean"
 # Add a single source of truth for the Python testing matrix
 TEST_PYTHON_VERSIONS: tuple[str, ...] = ("3.11", "3.12", "3.13", "3.14", "3.15")
 
+# Sphinx 9.2+ and Docutils 0.23 need Python 3.13+, so docs sessions use it
+# even when nox itself runs on an older Python.
+DOCS_PYTHON = "3.13"
+
 nox.options.sessions = ["lint", "format", "types", "test"]
 
 # ==================== CHECKS ====================
@@ -138,7 +142,7 @@ def evals_check(session: nox.Session) -> None:
 # ==================== DOCUMENTATION ====================
 
 
-@nox.session(venv_backend="uv", tags=[DOCS_TAG])
+@nox.session(venv_backend="uv", tags=[DOCS_TAG], python=DOCS_PYTHON)
 def docs(session: nox.Session) -> None:
     """Build the documentation."""
     _run_install(session, groups=["docs"])
@@ -147,7 +151,7 @@ def docs(session: nox.Session) -> None:
     print("Documentation built.")
 
 
-@nox.session(venv_backend="uv", tags=[DOCS_TAG])
+@nox.session(venv_backend="uv", tags=[DOCS_TAG], python=DOCS_PYTHON)
 def livedocs(session: nox.Session) -> None:
     """Sphinx autobuild"""
     _run_install(session, groups=["docs"])
@@ -159,7 +163,7 @@ def livedocs(session: nox.Session) -> None:
     )
 
 
-@nox.session(venv_backend="uv", tags=[DOCS_TAG])
+@nox.session(venv_backend="uv", tags=[DOCS_TAG], python=DOCS_PYTHON)
 def linkcheck(session: nox.Session) -> None:
     """Check documentation links."""
     _run_install(session, groups=["docs"])

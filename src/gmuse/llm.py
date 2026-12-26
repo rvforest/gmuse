@@ -19,7 +19,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final, Generator, Optional
+from typing import Final, Generator, Optional, cast
 
 import litellm
 
@@ -227,22 +227,30 @@ class CompletionUsage:
     reasoning_tokens: int | None
 
 
+def _usage_field(usage: object, key: str) -> object:
+    """Read one usage field from LiteLLM's Usage object or a plain mapping."""
+    getter = getattr(usage, "get", None)
+    if callable(getter):
+        return getter(key)
+    return getattr(usage, key, None)
+
+
 def completion_usage(response: litellm.ModelResponse) -> CompletionUsage | None:
     """Read LiteLLM's normalized token usage when present.
 
     Args:
         response: Non-streaming response returned by the provider.
     """
-    usage = response.get("usage")
+    usage = getattr(response, "usage", None)
     if usage is None:
         return None
-    prompt_tokens = usage.get("prompt_tokens")
-    completion_tokens = usage.get("completion_tokens")
+    prompt_tokens = _usage_field(usage, "prompt_tokens")
+    completion_tokens = _usage_field(usage, "completion_tokens")
     if not isinstance(prompt_tokens, int) or not isinstance(completion_tokens, int):
         return None
-    prompt_details = usage.get("prompt_tokens_details")
-    completion_details = usage.get("completion_tokens_details")
-    total_tokens = usage.get("total_tokens")
+    prompt_details = _usage_field(usage, "prompt_tokens_details")
+    completion_details = _usage_field(usage, "completion_tokens_details")
+    total_tokens = _usage_field(usage, "total_tokens")
     return CompletionUsage(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
@@ -383,6 +391,8 @@ class LLMClient:
                     timeout=self.timeout,
                     api_key=self.api_key,
                 )
+            # litellm.completion is typed as also returning a stream or coroutine.
+            response = cast(litellm.ModelResponse, response)
 
             if (
                 on_usage is not None

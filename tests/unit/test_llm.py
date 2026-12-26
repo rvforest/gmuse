@@ -305,6 +305,7 @@ class TestLLMClient:
             "claude-haiku-5-5",
             "openrouter/anthropic/claude-haiku-5-5",
             "gemini/gemini-3.5-flash-lite",
+            "openrouter/google/gemini-3.5-flash-lite",
             "gemini-3.5-flash-lite",
         ],
     )

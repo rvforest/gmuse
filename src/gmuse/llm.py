@@ -369,7 +369,7 @@ class LLMClient:
         logger.debug(f"Generating with model={self.model}")
         sampling: dict[str, float] = {}
         model_id = self.model.removeprefix("openrouter/")
-        if model_id in {
+        if self.model == "openrouter/google/gemini-3.5-flash-lite" or model_id in {
             "openai/gpt-6-luna",
             "gpt-6-luna",
             "anthropic/claude-haiku-5-5",

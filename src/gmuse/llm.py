@@ -55,7 +55,6 @@ configure_litellm_logging()
 _DEFAULT_MODELS: Final[dict[str, str]] = {
     "openai": "openai/gpt-6-luna",
     "anthropic": "anthropic/claude-haiku-5-5",
-    "cohere": "command-light",
     "azure": "gpt-4o-mini",
     "gemini": "gemini/gemini-3.5-flash-lite",
 }

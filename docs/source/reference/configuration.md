@@ -51,18 +51,17 @@ $ gmuse config set <key> <value>
 ### model
 
 **Type:** string
-**Default:** `null` (auto-detected based on provider)
+**Default:** `null` (uses the provider's default when available)
 **Environment variable:** `GMUSE_MODEL`
 
-LLM model identifier to use for generation. If not specified, gmuse selects a default model based on the detected provider:
+LLM model identifier to use for generation. If you leave it unset, gmuse uses the default for the detected provider when one is listed below.
 
 - `openai` → `openai/gpt-6-luna`
 - `anthropic` → `anthropic/claude-haiku-5-5`
 - `gemini` → `gemini/gemini-3.5-flash-lite`
-- `cohere` → `command-light`
 - `azure` → `gpt-4o-mini`
 
-**For providers without default models** (such as `bedrock` and `huggingface`), you **must** specify a model explicitly using the `model` configuration option, `GMUSE_MODEL` environment variable, or the `--model` CLI flag. Otherwise, gmuse will raise an error with instructions.
+**For providers without default models** (such as `bedrock`, `cohere`, and `huggingface`), you **must** specify a model explicitly using the `model` configuration option, `GMUSE_MODEL` environment variable, or the `--model` CLI flag. Otherwise, gmuse will raise an error with instructions.
 
 **Provider Detection:** gmuse auto-detects the provider based on these environment variables:
 

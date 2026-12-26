@@ -6,7 +6,6 @@ This page documents gmuse's default LLM model choices and the rationale.
 
 - **openai**: `openai/gpt-6-luna`
 - **anthropic**: `anthropic/claude-haiku-5-5`
-- **cohere**: `command-light`
 - **azure**: `gpt-4o-mini`
 - **gemini**: `gemini/gemini-3.5-flash-lite`
 
@@ -19,6 +18,10 @@ these defaults using the `GMUSE_MODEL` environment variable or the `--model`
 CLI option for a single invocation.
 
 ## Notes
+
+- Cohere's previous default, `command-light`, was deprecated. If you relied on
+  that default, select a supported Cohere model with `--model`, `GMUSE_MODEL`,
+  or the `model` setting in your config file.
 
 - These defaults may be updated over time as providers introduce newer, more
   cost-efficient variants. If you need higher quality or advanced capabilities

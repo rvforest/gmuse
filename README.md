@@ -23,7 +23,7 @@ AI generated git commit messages in the shell using LLMs.
 
 ## Highlights
 
-- **AI-powered shell completions (zsh, experimental)** — context-aware suggestions for `git commit -m` that help you generate commit messages faster.
+- **AI-powered shell completions (zsh)** — context-aware suggestions for `git commit -m` that help you generate commit messages faster.
 - **Fast, configurable message generation** — generate high‑quality commit messages via the CLI with customizable prompts, models, and provider settings.
 
 ## Quickstart
@@ -85,7 +85,7 @@ These defaults are chosen to prioritize lower cost and latency for short, high-t
 
 If you use Cohere, specify a model using `--model`, `GMUSE_MODEL`, or the `model` setting in `config.toml`.
 
-## Zsh completions (experimental)
+## Zsh completions
 
 Generate a Zsh completion script that provides AI-powered commit message
 suggestions for `git commit -m`.

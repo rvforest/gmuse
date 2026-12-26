@@ -492,7 +492,7 @@ class TestConfigHelpers:
         assert "max_message_length" in DEFAULTS
         assert "chars_per_token" in DEFAULTS
         assert DEFAULTS["temperature"] == 0.7
-        assert DEFAULTS["max_tokens"] == 500
+        assert DEFAULTS["max_tokens"] == 2000
         assert DEFAULTS["max_diff_bytes"] == 20000
         assert DEFAULTS["max_message_length"] == 1000
         assert DEFAULTS["max_chars"] is None

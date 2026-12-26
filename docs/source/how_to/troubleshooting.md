@@ -46,7 +46,7 @@ For the exact validation rules and canonical error messages, see [](../reference
 ### Examples & fixes
 
 - "Generated message is empty": Run with `--dry-run` to confirm the prompt includes the diff and examples; try increasing `temperature` slightly or providing a clearer hint.
-- "Message too long: 1200 characters (max 1000)": Reduce `max_tokens` in your provider config, or add a hint like `"Keep message under 80 characters"`.
+- "Message too long: 1200 characters (max 1000)": Ask for a shorter message with a hint like `"Keep message under 80 characters"`.
 - "Message does not match Conventional Commits format": Use `--format conventional` and add a `--hint` with an example commit message in the expected format.
 
 ## Error handling

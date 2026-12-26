@@ -23,6 +23,7 @@ from typing import Final, Generator, Optional, cast
 
 import litellm
 
+from gmuse.config import DEFAULT_MAX_TOKENS
 from gmuse.credentials import (
     detect_provider_from_credentials,
     detect_provider_from_env_vars,
@@ -338,7 +339,7 @@ class LLMClient:
         system_prompt: str,
         user_prompt: str,
         temperature: float = 0.7,
-        max_tokens: int = 500,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         *,
         on_usage: Callable[[CompletionUsage], None] | None = None,
     ) -> str:
@@ -348,7 +349,7 @@ class LLMClient:
             system_prompt: System message defining role and constraints
             user_prompt: User message with context and task
             temperature: Sampling temperature (0.0-1.0, default: 0.7)
-            max_tokens: Maximum tokens in response (default: 500)
+            max_tokens: Provider generation budget, including reasoning where applicable
             on_usage: Optional observer for provider-reported token counts.
 
         Returns:
@@ -409,9 +410,20 @@ class LLMClient:
             ):
                 on_usage(usage)
 
-            # Extract generated text
-            content: str | None = response.choices[0].message.content
-            if not content:
+            if not response.choices:
+                raise LLMError("LLM returned empty response")
+            choice = response.choices[0]
+            if getattr(choice, "finish_reason", None) in (
+                "length",
+                "max_tokens",
+                "MAX_TOKENS",
+            ):
+                raise LLMError(
+                    f"LLM response was truncated at the {max_tokens}-token limit. "
+                    "Increase --max-tokens or GMUSE_MAX_TOKENS and try again."
+                )
+            content: str | None = choice.message.content
+            if not content or not content.strip():
                 raise LLMError("LLM returned empty response")
 
             logger.debug(f"Generated text: {content.strip()}")

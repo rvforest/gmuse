@@ -50,6 +50,7 @@ TEMPERATURE_MIN: Final[float] = 0.0
 TEMPERATURE_MAX: Final[float] = 2.0
 """Valid range for temperature configuration."""
 
+DEFAULT_MAX_TOKENS: Final[int] = 2000
 MAX_TOKENS_MIN: Final[int] = 1
 MAX_TOKENS_MAX: Final[int] = 100000
 """Valid range for max_tokens configuration."""
@@ -83,7 +84,7 @@ DEFAULTS: Final[ConfigDict] = {
     "timeout": 30,
     "log_file": None,  # Optional path to log file for debug output
     "temperature": 0.7,  # LLM sampling temperature
-    "max_tokens": 500,  # Maximum tokens in LLM response
+    "max_tokens": DEFAULT_MAX_TOKENS,  # Provider generation budget
     "max_diff_bytes": 20000,  # Maximum diff size before truncation (~5000 tokens)
     "max_message_length": 1000,  # Maximum commit message length
     "max_chars": None,  # Optional maximum characters for generated message

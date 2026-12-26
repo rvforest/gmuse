@@ -39,7 +39,7 @@ if "git-completions-run" in " ".join(sys.argv) and not os.getenv("GMUSE_LOG_FILE
 import typer
 
 from gmuse import __version__  # noqa: E402
-from gmuse.config import ConfigDict
+from gmuse.config import DEFAULT_MAX_TOKENS, ConfigDict
 from gmuse.exceptions import (
     ConfigError,
     InvalidMessageError,
@@ -57,6 +57,10 @@ from gmuse.cli.config import config_app
 from gmuse.cli.commit_session import run_commit_session
 
 logger = get_logger(__name__)
+
+_MAX_TOKENS_HELP = (
+    f"Provider generation budget in tokens (default: {DEFAULT_MAX_TOKENS})"
+)
 
 # =============================================================================
 # CLI Application Setup
@@ -194,7 +198,7 @@ def generate(
     max_tokens: Optional[int] = typer.Option(
         None,
         "--max-tokens",
-        help="Maximum tokens in LLM response (default: 500)",
+        help=_MAX_TOKENS_HELP,
     ),
     max_diff_bytes: Optional[int] = typer.Option(
         None,

@@ -202,18 +202,18 @@ temperature = 0.3  # More deterministic
 ### max_tokens
 
 **Type:** integer
-**Default:** `500`
+**Default:** `2000`
 **Valid range:** `1` to `100000`
 **CLI flag:** `--max-tokens`
 **Environment variable:** `GMUSE_MAX_TOKENS`
 
-Maximum number of tokens the LLM can generate in its response. Shorter values produce more concise messages.
+The provider generation budget. For reasoning models such as GPT-6 Luna and Claude Haiku 5.5, reasoning can use part of this budget before the model writes the commit message. The [max_message_length](#max_message_length) setting limits the final message in characters.
 
 ```toml
-max_tokens = 200  # Shorter messages
+max_tokens = 3000  # More room for reasoning and the final message
 ```
 
-**Note:** Most commit messages use 20-100 tokens. The default of 500 provides plenty of room.
+If the provider reports that it hit the token limit, gmuse reports the truncation and asks you to raise the budget.
 
 ### max_diff_bytes
 

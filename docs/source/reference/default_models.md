@@ -4,11 +4,11 @@ This page documents gmuse's default LLM model choices and the rationale.
 
 ## Default mapping (economy-focused)
 
-- **openai**: `gpt-4o-mini`
-- **anthropic**: `claude-haiku-4-5`
+- **openai**: `openai/gpt-6-luna`
+- **anthropic**: `anthropic/claude-haiku-5-5`
 - **cohere**: `command-light`
 - **azure**: `gpt-4o-mini`
-- **gemini**: `gemini/gemini-flash-lite-latest`
+- **gemini**: `gemini/gemini-3.5-flash-lite`
 
 ## Rationale
 

@@ -53,7 +53,7 @@ class TestDetectProvider:
     def test_detect_gemini_from_model_env(self) -> None:
         """Detect gemini provider when GMUSE_MODEL indicates a gemini model."""
         with mock.patch.dict(
-            os.environ, {"GMUSE_MODEL": "gemini/gemini-flash-lite-latest"}, clear=True
+            os.environ, {"GMUSE_MODEL": "gemini/gemini-3.5-flash-lite"}, clear=True
         ):
             assert detect_provider() == "gemini"
 
@@ -165,7 +165,7 @@ class TestResolveModel:
         """Test auto-detecting OpenAI model."""
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):
             model = resolve_model("openai")
-            assert model == "gpt-4o-mini"
+            assert model == "openai/gpt-6-luna"
 
     def test_resolve_auto_detect_anthropic(self) -> None:
         """Test auto-detecting Anthropic model."""
@@ -173,7 +173,7 @@ class TestResolveModel:
             os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test"}, clear=True
         ):
             model = resolve_model("anthropic")
-            assert model == "claude-haiku-4-5"
+            assert model == "anthropic/claude-haiku-5-5"
 
     def test_resolve_explicit_overrides_env(self) -> None:
         """Test explicit model parameter overrides environment."""
@@ -189,7 +189,7 @@ class TestResolveModel:
     def test_resolve_from_provider(self) -> None:
         """Test resolving model from explicit provider."""
         with mock.patch.dict(os.environ, {}, clear=True):
-            assert resolve_model("gemini") == "gemini/gemini-flash-lite-latest"
+            assert resolve_model("gemini") == "gemini/gemini-3.5-flash-lite"
 
     def test_resolve_unmapped_provider_raises_error(self) -> None:
         """Test that providers without default models raise an error."""
@@ -245,14 +245,14 @@ class TestLLMClient:
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "test"}, clear=True):
             client = LLMClient(model=None)
             # model should be auto-resolved to gemini default
-            assert client.model == "gemini/gemini-flash-lite-latest"
+            assert client.model == "gemini/gemini-3.5-flash-lite"
             assert client.provider == "gemini"
 
     def test_init_auto_detects_model(self) -> None:
         """Test initializing client auto-detects model from environment."""
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):
             client = LLMClient()
-            assert client.model == "gpt-4o-mini"
+            assert client.model == "openai/gpt-6-luna"
             assert client.timeout == 30
             assert client.provider == "openai"
 

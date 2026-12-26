@@ -56,9 +56,9 @@ $ gmuse config set <key> <value>
 
 LLM model identifier to use for generation. If not specified, gmuse selects a default model based on the detected provider:
 
-- `openai` → `gpt-4o-mini`
-- `anthropic` → `claude-haiku-4-5`
-- `gemini` → `gemini/gemini-flash-lite-latest`
+- `openai` → `openai/gpt-6-luna`
+- `anthropic` → `anthropic/claude-haiku-5-5`
+- `gemini` → `gemini/gemini-3.5-flash-lite`
 - `cohere` → `command-light`
 - `azure` → `gpt-4o-mini`
 

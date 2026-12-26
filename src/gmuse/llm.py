@@ -52,11 +52,11 @@ configure_litellm_logging()
 # (commit message generation). These defaults prioritize cost and latency while
 # retaining reliable instruction-following for our use case.
 _DEFAULT_MODELS: Final[dict[str, str]] = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-haiku-4-5",
+    "openai": "openai/gpt-6-luna",
+    "anthropic": "anthropic/claude-haiku-5-5",
     "cohere": "command-light",
     "azure": "gpt-4o-mini",
-    "gemini": "gemini/gemini-flash-lite-latest",
+    "gemini": "gemini/gemini-3.5-flash-lite",
 }
 
 
@@ -186,7 +186,7 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
         'gpt-4'
         >>> os.environ["OPENAI_API_KEY"] = "sk-..."
         >>> resolve_model()  # Auto-detects
-        'gpt-4o-mini'
+        'openai/gpt-6-luna'
     """
     # 1. Explicit model parameter
     if model:
@@ -373,7 +373,12 @@ class LLMClient:
                 response = litellm.completion(  # type: ignore[operator]
                     model=self.model,
                     messages=messages,
-                    temperature=temperature,
+                    **(
+                        {}
+                        if self.model
+                        in {"openai/gpt-6-luna", "anthropic/claude-haiku-5-5"}
+                        else {"temperature": temperature}
+                    ),
                     max_tokens=max_tokens,
                     timeout=self.timeout,
                     api_key=self.api_key,

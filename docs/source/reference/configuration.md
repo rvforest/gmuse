@@ -56,9 +56,9 @@ $ gmuse config set <key> <value>
 
 LLM model identifier to use for generation. If not specified, gmuse selects a default model based on the detected provider:
 
-- `openai` → `gpt-4o-mini`
-- `anthropic` → `claude-haiku-4-5`
-- `gemini` → `gemini/gemini-flash-lite-latest`
+- `openai` → `openai/gpt-6-luna`
+- `anthropic` → `anthropic/claude-haiku-5-5`
+- `gemini` → `gemini/gemini-3.5-flash-lite`
 - `cohere` → `command-light`
 - `azure` → `gpt-4o-mini`
 
@@ -185,6 +185,8 @@ log_file = "~/.cache/gmuse/debug.log"
 **Valid range:** `0.0` to `2.0`
 **CLI flag:** `--temperature`
 **Environment variable:** `GMUSE_TEMPERATURE`
+
+GPT-6 Luna, Claude Haiku 5.5, and Gemini 3.5 Flash-Lite use provider-managed sampling. gmuse omits temperature for these defaults even when you set it explicitly.
 
 Controls randomness in LLM output. Lower values (closer to 0.0) produce more deterministic, focused responses. Higher values (closer to 2.0) produce more creative, varied responses.
 

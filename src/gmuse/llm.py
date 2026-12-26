@@ -52,11 +52,11 @@ configure_litellm_logging()
 # (commit message generation). These defaults prioritize cost and latency while
 # retaining reliable instruction-following for our use case.
 _DEFAULT_MODELS: Final[dict[str, str]] = {
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-haiku-4-5",
+    "openai": "openai/gpt-6-luna",
+    "anthropic": "anthropic/claude-haiku-5-5",
     "cohere": "command-light",
     "azure": "gpt-4o-mini",
-    "gemini": "gemini/gemini-flash-lite-latest",
+    "gemini": "gemini/gemini-3.5-flash-lite",
 }
 
 
@@ -186,7 +186,7 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
         'gpt-4'
         >>> os.environ["OPENAI_API_KEY"] = "sk-..."
         >>> resolve_model()  # Auto-detects
-        'gpt-4o-mini'
+        'openai/gpt-6-luna'
     """
     # 1. Explicit model parameter
     if model:
@@ -366,7 +366,21 @@ class LLMClient:
             >>> print(message)
             'Hello! How can I help you today?'
         """
-        logger.debug(f"Generating with model={self.model}, temperature={temperature}")
+        logger.debug(f"Generating with model={self.model}")
+        sampling: dict[str, float] = {}
+        model_id = self.model.removeprefix("openrouter/")
+        if self.model == "openrouter/google/gemini-3.5-flash-lite" or model_id in {
+            "openai/gpt-6-luna",
+            "gpt-6-luna",
+            "anthropic/claude-haiku-5-5",
+            "claude-haiku-5-5",
+            "gemini/gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+        }:
+            logger.debug("Omitting temperature for this model")
+        else:
+            sampling["temperature"] = temperature
+            logger.debug(f"Using temperature={temperature}")
         logger.debug(f"System prompt:\n{system_prompt}")
         logger.debug(f"User prompt:\n{user_prompt}")
 
@@ -381,7 +395,7 @@ class LLMClient:
                 response = litellm.completion(  # type: ignore[operator]
                     model=self.model,
                     messages=messages,
-                    temperature=temperature,
+                    **sampling,
                     max_tokens=max_tokens,
                     timeout=self.timeout,
                     api_key=self.api_key,

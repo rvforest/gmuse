@@ -295,6 +295,31 @@ class TestLLMClient:
                 with pytest.raises(CredentialLookupTimeout, match="timed out"):
                     LLMClient(model="gpt-4", credential_lookup_timeout=0.2)
 
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "openai/gpt-6-luna",
+            "gpt-6-luna",
+            "openrouter/openai/gpt-6-luna",
+            "anthropic/claude-haiku-5-5",
+            "claude-haiku-5-5",
+            "openrouter/anthropic/claude-haiku-5-5",
+            "gemini/gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+        ],
+    )
+    @mock.patch("gmuse.llm.litellm")
+    def test_omit_temperature(self, mock_litellm: mock.Mock, model: str) -> None:
+        """Omit unsupported sampling settings for default models and aliases."""
+        mock_litellm.completion.return_value.choices = [
+            mock.Mock(message=mock.Mock(content="ok"))
+        ]
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):
+            LLMClient(model=model).generate(
+                system_prompt="system", user_prompt="diff", temperature=0.3
+            )
+        assert "temperature" not in mock_litellm.completion.call_args.kwargs
+
     @mock.patch("gmuse.llm.litellm")
     def test_generate_success(self, mock_litellm: mock.Mock) -> None:
         """Test successful message generation."""
@@ -313,6 +338,7 @@ class TestLLMClient:
 
             assert result == "Generated commit message"
             mock_litellm.completion.assert_called_once()
+            assert mock_litellm.completion.call_args.kwargs["temperature"] == 0.7
 
     @mock.patch("gmuse.llm.litellm")
     def test_generate_empty_response_raises_error(

@@ -186,6 +186,8 @@ log_file = "~/.cache/gmuse/debug.log"
 **CLI flag:** `--temperature`
 **Environment variable:** `GMUSE_TEMPERATURE`
 
+GPT-6 Luna, Claude Haiku 5.5, and Gemini 3.5 Flash-Lite use provider-managed sampling. gmuse omits temperature for these defaults even when you set it explicitly.
+
 Controls randomness in LLM output. Lower values (closer to 0.0) produce more deterministic, focused responses. Higher values (closer to 2.0) produce more creative, varied responses.
 
 ```toml

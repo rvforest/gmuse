@@ -366,7 +366,21 @@ class LLMClient:
             >>> print(message)
             'Hello! How can I help you today?'
         """
-        logger.debug(f"Generating with model={self.model}, temperature={temperature}")
+        logger.debug(f"Generating with model={self.model}")
+        sampling: dict[str, float] = {}
+        model_id = self.model.removeprefix("openrouter/")
+        if model_id in {
+            "openai/gpt-6-luna",
+            "gpt-6-luna",
+            "anthropic/claude-haiku-5-5",
+            "claude-haiku-5-5",
+            "gemini/gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+        }:
+            logger.debug("Omitting temperature for this model")
+        else:
+            sampling["temperature"] = temperature
+            logger.debug(f"Using temperature={temperature}")
         logger.debug(f"System prompt:\n{system_prompt}")
         logger.debug(f"User prompt:\n{user_prompt}")
 
@@ -381,12 +395,7 @@ class LLMClient:
                 response = litellm.completion(  # type: ignore[operator]
                     model=self.model,
                     messages=messages,
-                    **(
-                        {}
-                        if self.model
-                        in {"openai/gpt-6-luna", "anthropic/claude-haiku-5-5"}
-                        else {"temperature": temperature}
-                    ),
+                    **sampling,
                     max_tokens=max_tokens,
                     timeout=self.timeout,
                     api_key=self.api_key,

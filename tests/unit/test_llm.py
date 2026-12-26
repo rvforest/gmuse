@@ -201,11 +201,20 @@ class TestResolveModel:
         with mock.patch.dict(os.environ, {"GMUSE_MODEL": "gpt-3.5-turbo"}):
             assert resolve_model("anthropic", "claude-3-opus") == "claude-3-opus"
 
-    def test_resolve_auto_detect_cohere(self) -> None:
-        """Test auto-detecting Cohere model."""
+    def test_resolve_requires_explicit_cohere_model(self) -> None:
+        """A Cohere key alone should produce actionable model setup instructions."""
         with mock.patch.dict(os.environ, {"COHERE_API_KEY": "test"}, clear=True):
-            model = resolve_model("cohere")
-            assert model == "command-light"
+            provider = detect_provider()
+            assert provider == "cohere"
+            with pytest.raises(
+                LLMError, match="No default model configured for provider 'cohere'"
+            ) as error:
+                resolve_model(provider)
+
+        message = str(error.value)
+        assert "GMUSE_MODEL" in message
+        assert "--model" in message
+        assert "config.toml" in message
 
     def test_resolve_from_provider(self) -> None:
         """Test resolving model from explicit provider."""
@@ -233,6 +242,9 @@ class TestResolveModel:
         with mock.patch.dict(os.environ, {}, clear=True):
             # Should work when model is explicitly provided
             assert (
+                resolve_model("cohere", "command-r7b-12-2024") == "command-r7b-12-2024"
+            )
+            assert (
                 resolve_model("bedrock", "anthropic.claude-v2") == "anthropic.claude-v2"
             )
             assert (
@@ -246,6 +258,7 @@ class TestResolveModel:
             os.environ, {"GMUSE_MODEL": "my-custom-model"}, clear=True
         ):
             # Should work when GMUSE_MODEL is set
+            assert resolve_model("cohere") == "my-custom-model"
             assert resolve_model("bedrock") == "my-custom-model"
             assert resolve_model("huggingface") == "my-custom-model"
 

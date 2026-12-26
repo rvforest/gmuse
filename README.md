@@ -78,11 +78,12 @@ Default model choices (cost-efficient variants):
 
 - `openai`: `openai/gpt-6-luna`
 - `anthropic`: `anthropic/claude-haiku-5-5`
-- `cohere`: `command-light`
 - `azure`: `gpt-4o-mini`
 - `gemini`: `gemini/gemini-3.5-flash-lite`
 
 These defaults are chosen to prioritize lower cost and latency for short, high-throughput tasks like commit-message generation. You can override via `GMUSE_MODEL` env var or the `--model` CLI option.
+
+If you use Cohere, specify a model using `--model`, `GMUSE_MODEL`, or the `model` setting in `config.toml`.
 
 ## Zsh completions
 

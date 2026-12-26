@@ -340,22 +340,42 @@ class TestLLMClient:
             assert result == "Generated commit message"
             mock_litellm.completion.assert_called_once()
             assert mock_litellm.completion.call_args.kwargs["temperature"] == 0.7
+            assert mock_litellm.completion.call_args.kwargs["max_tokens"] == 2000
 
+    @pytest.mark.parametrize(
+        ("choice", "error"),
+        [
+            ({"finish_reason": "stop", "message": "Generated message"}, None),
+            ({"message": "Generated message"}, None),
+            ({"finish_reason": "length", "message": "Cut off"}, "was truncated"),
+            ({"finish_reason": "max_tokens", "message": ""}, "was truncated"),
+            ({"finish_reason": "MAX_TOKENS", "message": None}, "was truncated"),
+            ({"finish_reason": "stop", "message": ""}, "empty response"),
+            ({"finish_reason": "stop", "message": "   "}, "empty response"),
+            (None, "empty response"),
+        ],
+    )
     @mock.patch("gmuse.llm.litellm")
-    def test_generate_empty_response_raises_error(
-        self, mock_litellm: mock.Mock
+    def test_generate_finish_reason(
+        self, mock_litellm: mock.Mock, choice: dict | None, error: str | None
     ) -> None:
-        """Test error when LLM returns empty response."""
-        mock_response = mock.Mock()
-        mock_response.choices = [mock.Mock(message=mock.Mock(content=""))]
-        mock_litellm.completion.return_value = mock_response
+        """Reject truncated text and allow complete text without finish metadata."""
+        from types import SimpleNamespace
+
+        mock_litellm.completion.return_value.choices = []
+        if choice is not None:
+            fields = {**choice, "message": SimpleNamespace(content=choice["message"])}
+            mock_litellm.completion.return_value.choices = [SimpleNamespace(**fields)]
 
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):
             client = LLMClient(model="gpt-4")
-            with pytest.raises(LLMError, match="LLM returned empty response"):
-                client.generate(
-                    system_prompt="You are a commit message generator.",
-                    user_prompt="Generate a message",
+            if error:
+                with pytest.raises(LLMError, match=error):
+                    client.generate(system_prompt="System", user_prompt="Diff")
+            else:
+                assert (
+                    client.generate(system_prompt="System", user_prompt="Diff")
+                    == "Generated message"
                 )
 
     @mock.patch("gmuse.llm.litellm")

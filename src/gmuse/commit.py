@@ -21,7 +21,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Callable, Final, Optional, cast
 
-from gmuse.config import ConfigDict
+from gmuse.config import DEFAULT_MAX_TOKENS, ConfigDict
 from gmuse.exceptions import InvalidMessageError
 from gmuse.git import (
     BranchInfo,
@@ -469,13 +469,14 @@ def generate_message_attempt(
 
     prompt = GenerationPromptMetadata.from_prompts(system_prompt, user_prompt)
     try:
+        max_tokens = int(config.get("max_tokens", DEFAULT_MAX_TOKENS))
         if response_generator is not None:
             message = _call_response_generator(
                 response_generator,
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 temperature=float(config.get("temperature", 0.7)),
-                max_tokens=int(config.get("max_tokens", 500)),
+                max_tokens=max_tokens,
                 model=config.get("model"),
             )
         else:
@@ -488,7 +489,7 @@ def generate_message_attempt(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 temperature=float(config.get("temperature", 0.7)),
-                max_tokens=int(config.get("max_tokens", 500)),
+                max_tokens=max_tokens,
                 **({"on_usage": on_usage} if on_usage is not None else {}),
             )
     except Exception as error:

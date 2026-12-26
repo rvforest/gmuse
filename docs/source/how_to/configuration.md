@@ -145,14 +145,14 @@ $ gmuse msg --temperature 0.3
 
 ### Maximum tokens
 
-Limit the length of generated messages:
+Set the provider generation budget, including reasoning tokens where applicable:
 
 ```toml
-max_tokens = 200  # Shorter messages
+max_tokens = 3000  # More room for reasoning and the final message
 ```
 
 ```console
-$ gmuse msg --max-tokens 100
+$ gmuse msg --max-tokens 3000
 ```
 
 ### Diff size limits

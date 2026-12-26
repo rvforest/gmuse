@@ -102,7 +102,7 @@ Depending on your chosen format, a specific task template is appended to the pro
 gmuse uses several configurable parameters to control how the LLM generates commit messages:
 
 - **temperature** (default: 0.7): Controls randomness/creativity (0.0 = deterministic, 2.0 = very creative)
-- **max_tokens** (default: 500): Maximum number of tokens in the generated response
+- **max_tokens** (default 2000) sets the provider generation budget, which can include reasoning tokens. `max_message_length` limits the final message in characters.
 - **max_diff_bytes** (default: 20000): Maximum diff size sent to the LLM
 - **max_message_length** (default: 1000): Maximum commit message length (validation)
 - **chars_per_token** (default: 4): Token estimation heuristic
@@ -115,8 +115,8 @@ All of these are configurable via CLI flags, environment variables, or config fi
 # More deterministic messages (CI/CD)
 $ gmuse msg --temperature 0.0
 
-# Shorter messages
-$ gmuse msg --max-tokens 200
+# More room for reasoning and the final message
+$ gmuse msg --max-tokens 3000
 
 # Larger diff context
 $ gmuse msg --max-diff-bytes 50000
@@ -125,7 +125,7 @@ $ gmuse msg --max-diff-bytes 50000
 For persistent settings, add them to your config file:
 ```toml
 temperature = 0.3
-max_tokens = 200
+max_tokens = 3000
 max_diff_bytes = 30000
 ```
 

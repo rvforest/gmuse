@@ -201,7 +201,7 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
     if provider == "azure":
         raise LLMError(
             "Azure requires an explicit deployment name. Set one using:\n"
-            "  gmuse msg --model 'azure/<deployment-name>'\n"
+            "  gmuse generate --model 'azure/<deployment-name>'\n"
             "  export GMUSE_MODEL='azure/<deployment-name>'\n"
             "  gmuse config set model 'azure/<deployment-name>'"
         )
@@ -211,7 +211,7 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
             f"No default model configured for provider '{provider}'.\n\n"
             "Please specify a model explicitly:\n"
             "  export GMUSE_MODEL='<model-name>'\n"
-            "  gmuse msg --model '<model-name>'\n\n"
+            "  gmuse generate --model '<model-name>'\n\n"
             "Or configure in config.toml:\n"
             "  model = '<model-name>'\n\n"
             "Config location: ~/.config/gmuse/config.toml"

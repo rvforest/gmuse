@@ -282,6 +282,28 @@ class TestResolveModel:
 class TestLLMClient:
     """Tests for LLMClient class."""
 
+    @pytest.mark.parametrize("via_env", [False, True])
+    def test_azure_custom_deployment_reaches_completion(self, via_env: bool) -> None:
+        """Detect Azure and pass its custom deployment to LiteLLM."""
+        model = "azure/my-custom-deployment"
+        env = {"AZURE_API_KEY": "test"}
+        if via_env:
+            env["GMUSE_MODEL"] = model
+        response = mock.Mock()
+        response.choices = [mock.Mock(message=mock.Mock(content="Generated message"))]
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch(
+                "gmuse.llm.litellm.completion", return_value=response
+            ) as completion,
+        ):
+            client = LLMClient(model=None if via_env else model)
+            assert client.provider == "azure"
+            assert client.generate(system_prompt="System", user_prompt="Diff") == (
+                "Generated message"
+            )
+        assert completion.call_args.kwargs["model"] == model
+
     def test_init_with_explicit_model(self) -> None:
         """Test initializing client with explicit model."""
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True):

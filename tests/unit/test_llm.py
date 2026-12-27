@@ -172,6 +172,22 @@ class TestDetectProvider:
 class TestResolveModel:
     """Tests for resolve_model function."""
 
+    def test_azure_requires_deployment(self) -> None:
+        """Azure credentials alone cannot identify a deployment."""
+        with mock.patch.dict(os.environ, {"AZURE_API_KEY": "test"}, clear=True):
+            with pytest.raises(LLMError, match="azure/<deployment-name>"):
+                LLMClient()
+
+    def test_azure_deployment_selection(self) -> None:
+        """Explicit model selection wins over the environment."""
+        with mock.patch.dict(
+            os.environ, {"GMUSE_MODEL": "azure/env-deployment"}, clear=True
+        ):
+            assert resolve_model("azure") == "azure/env-deployment"
+            assert (
+                resolve_model("azure", "azure/cli-deployment") == "azure/cli-deployment"
+            )
+
     def test_resolve_explicit_model(self) -> None:
         """Test resolving with explicit model parameter."""
         assert resolve_model("openai", "gpt-4") == "gpt-4"
@@ -265,6 +281,28 @@ class TestResolveModel:
 
 class TestLLMClient:
     """Tests for LLMClient class."""
+
+    @pytest.mark.parametrize("via_env", [False, True])
+    def test_azure_custom_deployment_reaches_completion(self, via_env: bool) -> None:
+        """Detect Azure and pass its custom deployment to LiteLLM."""
+        model = "azure/my-custom-deployment"
+        env = {"AZURE_API_KEY": "test"}
+        if via_env:
+            env["GMUSE_MODEL"] = model
+        response = mock.Mock()
+        response.choices = [mock.Mock(message=mock.Mock(content="Generated message"))]
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch(
+                "gmuse.llm.litellm.completion", return_value=response
+            ) as completion,
+        ):
+            client = LLMClient(model=None if via_env else model)
+            assert client.provider == "azure"
+            assert client.generate(system_prompt="System", user_prompt="Diff") == (
+                "Generated message"
+            )
+        assert completion.call_args.kwargs["model"] == model
 
     def test_init_with_explicit_model(self) -> None:
         """Test initializing client with explicit model."""

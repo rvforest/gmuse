@@ -59,9 +59,10 @@ LLM model identifier to use for generation. If you leave it unset, gmuse uses th
 - `openai` → `openai/gpt-6-luna`
 - `anthropic` → `anthropic/claude-haiku-5-5`
 - `gemini` → `gemini/gemini-3.5-flash-lite`
-- `azure` → `gpt-4o-mini`
 
-**For providers without default models** (such as `bedrock`, `cohere`, and `huggingface`), you **must** specify a model explicitly using the `model` configuration option, `GMUSE_MODEL` environment variable, or the `--model` CLI flag. Otherwise, gmuse will raise an error with instructions.
+**For providers without default models** (such as `azure`, `bedrock`, `cohere`, and `huggingface`), you **must** specify a model explicitly using the `model` configuration option, `GMUSE_MODEL` environment variable, or the `--model` CLI flag. Otherwise, gmuse will raise an error with instructions.
+
+For Azure, use your deployment name, for example `azure/my-deployment`. Set it with `gmuse msg --model azure/my-deployment`, `GMUSE_MODEL`, or `gmuse config set model azure/my-deployment`. The CLI flag takes precedence over the environment variable, which takes precedence over the config file. The previous Azure default `gpt-4o-mini` has been removed; if that is your deployment name, configure `azure/gpt-4o-mini` explicitly.
 
 **Provider Detection:** gmuse auto-detects the provider based on these environment variables:
 

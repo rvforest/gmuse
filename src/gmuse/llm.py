@@ -55,7 +55,6 @@ configure_litellm_logging()
 _DEFAULT_MODELS: Final[dict[str, str]] = {
     "openai": "openai/gpt-6-luna",
     "anthropic": "anthropic/claude-haiku-5-5",
-    "azure": "gpt-4o-mini",
     "gemini": "gemini/gemini-3.5-flash-lite",
 }
 
@@ -199,6 +198,14 @@ def resolve_model(provider: str, model: Optional[str] = None) -> str:
         return env_model
 
     # 3. Try to get default model for provider
+    if provider == "azure":
+        raise LLMError(
+            "Azure requires an explicit deployment name. Set one using:\n"
+            "  gmuse msg --model 'azure/<deployment-name>'\n"
+            "  export GMUSE_MODEL='azure/<deployment-name>'\n"
+            "  gmuse config set model 'azure/<deployment-name>'"
+        )
+
     if provider not in _DEFAULT_MODELS:
         raise LLMError(
             f"No default model configured for provider '{provider}'.\n\n"

@@ -78,10 +78,11 @@ Default model choices (cost-efficient variants):
 
 - `openai`: `openai/gpt-6-luna`
 - `anthropic`: `anthropic/claude-haiku-5-5`
-- `azure`: `gpt-4o-mini`
 - `gemini`: `gemini/gemini-3.5-flash-lite`
 
 These defaults are chosen to prioritize lower cost and latency for short, high-throughput tasks like commit-message generation. You can override via `GMUSE_MODEL` env var or the `--model` CLI option.
+
+Azure requires an explicit deployment name, for example `gmuse config set model 'azure/my-deployment'`. The former `gpt-4o-mini` Azure default has been removed; users relying on it must configure `azure/gpt-4o-mini` explicitly.
 
 If you use Cohere, specify a model using `--model`, `GMUSE_MODEL`, or the `model` setting in `config.toml`.
 

@@ -172,6 +172,22 @@ class TestDetectProvider:
 class TestResolveModel:
     """Tests for resolve_model function."""
 
+    def test_azure_requires_deployment(self) -> None:
+        """Azure credentials alone cannot identify a deployment."""
+        with mock.patch.dict(os.environ, {"AZURE_API_KEY": "test"}, clear=True):
+            with pytest.raises(LLMError, match="azure/<deployment-name>"):
+                LLMClient()
+
+    def test_azure_deployment_selection(self) -> None:
+        """Explicit model selection wins over the environment."""
+        with mock.patch.dict(
+            os.environ, {"GMUSE_MODEL": "azure/env-deployment"}, clear=True
+        ):
+            assert resolve_model("azure") == "azure/env-deployment"
+            assert (
+                resolve_model("azure", "azure/cli-deployment") == "azure/cli-deployment"
+            )
+
     def test_resolve_explicit_model(self) -> None:
         """Test resolving with explicit model parameter."""
         assert resolve_model("openai", "gpt-4") == "gpt-4"

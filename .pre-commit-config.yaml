@@ -30,7 +30,7 @@ repos:
         exclude: ^docs/_ext/
       - id: types-docs
         name: check docs types
-        entry: uv run --frozen --group=docs pyrefly check docs/_ext
+        entry: uv run --frozen --group=docs pyrefly check "docs/_ext/**/*.py"
         language: system
         types: [python]
         # Only run this hook for files under the docs module.
